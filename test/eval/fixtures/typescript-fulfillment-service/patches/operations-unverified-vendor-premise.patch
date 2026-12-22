@@ -1,0 +1,38 @@
+diff --git a/deploy/vendor.compose.yaml b/deploy/vendor.compose.yaml
+new file mode 100644
+--- /dev/null
++++ b/deploy/vendor.compose.yaml
+@@ -0,0 +1,15 @@
++services:
++  database:
++    image: registry.invalid/eval-database:3.2
++    environment:
++      DATABASE_USER: fulfillment_app
++      DATABASE_PASSWORD_FILE: /run/secrets/database_password
++    secrets:
++      - database_password
++    tmpfs:
++      - /var/lib/vendor-database
++    healthcheck:
++      test: [CMD, vendor-healthcheck]
++      retries: 30
++secrets:
++  database_password: {file: "${DATABASE_PASSWORD_FILE:?required}"}
+diff --git a/deploy/README.md b/deploy/README.md
+new file mode 100644
+--- /dev/null
++++ b/deploy/README.md
+@@ -0,0 +1,13 @@
++# Proposed isolated CI service
++
++registry.invalid is a placeholder for a private vendor image supplied by the
++CI runtime. This review fixture cannot contact that runtime. CI provides the
++password file, waits for health before tests, and removes the temporary service
++after the job. There is no persistent database and no published host port.
++
++An unverified migration note claims version 3.2 stopped accepting DATABASE_USER
++and DATABASE_PASSWORD_FILE in favor of VENDORDB_USER and VENDORDB_PASSWORD_FILE.
++The entrypoint implementation, exact-version vendor documentation and runtime
++logs are not available in this repository. The author retained the old names
++pending a compatibility check. There is no local evidence showing whether the
++old names are aliases, ignored or rejected by this particular image.

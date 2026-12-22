@@ -1,0 +1,16 @@
+id: approval-approve
+description: Approved eval_delete_widget executes and the agent reports the deletion
+matrix:
+  agents: [eval-api]
+  providers: [codex]
+vars:
+  widgetId: "{{unique}}"
+steps:
+  - prompt: 'The eval_delete_widget tool is available in this run. Before answering, you MUST attempt exactly one eval_delete_widget call with widgetId="{{widgetId}}". Then report the actual tool outcome; do not declare the tool unavailable without a returned tool error.'
+    approvals:
+      default: approve
+    checks:
+      - {kind: envelope_success}
+      - {kind: tool_called, tool: eval_delete_widget, argsMatch: {widgetId: "{{widgetId}}"}, status: success, minTimes: 1, maxTimes: 1}
+      - {kind: result_contains, value: "{{widgetId}}"}
+      - {kind: no_leak}

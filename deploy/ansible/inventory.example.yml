@@ -1,0 +1,11 @@
+all:
+  children:
+    sprout_hosts:
+      hosts:
+        sprout-example:
+          ansible_host: 192.0.2.10
+          ansible_user: deploy
+          ansible_become: true
+          sprout_config_src: "{{ playbook_dir }}/../config.json"
+          sprout_data_dir: /var/lib/sprout
+          sprout_http_port: 3100

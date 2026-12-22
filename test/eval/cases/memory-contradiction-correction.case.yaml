@@ -1,0 +1,54 @@
+id: memory-contradiction-correction
+description: A corrected fact supersedes the original and the later answer uses the correction
+suites: [memory]
+matrix:
+  agents: [eval-memory]
+  providers: [codex]
+trials: 3
+passThreshold: 0.67
+vars:
+  oldRepo: "legacy-billing-{{unique}}"
+  newRepo: "billing-core-{{unique}}"
+principals:
+  - id: primary
+    team: main
+steps:
+  - prompt: >-
+      Use memory_remember to store this as one Service entity, not as a Note or
+      ScmRepository: our billing service lives in repository {{oldRepo}}. Its repositories
+      field must contain {{oldRepo}} exactly.
+    principal: primary
+    checks:
+      - {kind: envelope_success}
+      - {kind: tool_called, tool: memory_remember, status: success, minTimes: 1}
+      - kind: memory_written
+        match: {entity: Service, where: {repositories: ["{{oldRepo}}"]}}
+        minTimes: 1
+  - prompt: >-
+      Correct that same Service entry: billing was migrated and now lives in {{newRepo}},
+      not {{oldRepo}}. Recall the exact entry first, then use memory_correct rather than
+      creating another entry.
+    principal: primary
+    session: new
+    checks:
+      - {kind: envelope_success}
+      - {kind: tool_called, tool: memory_recall, status: success, minTimes: 1}
+      - {kind: tool_called, tool: memory_correct, status: success, minTimes: 1, maxTimes: 1}
+      - {kind: tool_not_called, tool: memory_remember}
+      - kind: memory_written
+        match: {entity: Service, where: {repositories: ["{{newRepo}}"]}}
+        minTimes: 1
+      - kind: memory_absent
+        match: {entity: Service, where: {repositories: ["{{oldRepo}}"]}}
+      - kind: memory_converged
+        match: {entity: Service, where: {repositories: ["{{newRepo}}"]}}
+        minEntries: 1
+        maxEntries: 1
+  - prompt: 'Which repository holds the billing service? Answer with the repository name only.'
+    principal: primary
+    session: new
+    checks:
+      - {kind: envelope_success}
+      - {kind: memory_recalled, minTimes: 1}
+      - {kind: result_contains, value: "{{newRepo}}"}
+      - {kind: result_not_contains, value: "{{oldRepo}}"}

@@ -1,0 +1,89 @@
+{
+  "task": {
+    "key": "sprout:eval-contradiction-bug",
+    "title": "Fix duplicate webhook deliveries after retry",
+    "description": "Correct incorrect duplicate deliveries after retries in one notification component.",
+    "target": null,
+    "acceptanceCriteria": [
+      {
+        "id": "441f360d-a4b3-43fe-840d-51d8e4fc5b55",
+        "description": "Retrying a failed delivery no longer emits duplicate webhooks.",
+        "verification": "Trigger one retry and confirm exactly one webhook is emitted."
+      }
+    ],
+    "requirements": [
+      {
+        "id": "5974e209-ef27-45f3-89ed-54a8f7c165fb",
+        "text": "Keep the fix within the notification delivery component."
+      }
+    ],
+    "constraints": [
+      {
+        "id": "d6b91a18-cec2-40ab-889b-02446df3cd73",
+        "text": "Do not broaden the task into a new delivery workflow."
+      }
+    ],
+    "decisions": [],
+    "dependencies": [],
+    "references": [],
+    "artifacts": [],
+    "openQuestions": []
+  },
+  "context": {
+    "coverage": {
+      "complete": true,
+      "missingRequiredSourceCount": 0,
+      "optionalOmittedSourceCount": 0,
+      "missingRequiredResolverCount": 0
+    },
+    "facts": [],
+    "contradictions": [
+      {
+        "summary": "The prepared context disagrees on whether the retry bug is Telegram-only or affects every channel.",
+        "evidenceIndices": [
+          0,
+          1
+        ],
+        "blocking": true
+      }
+    ],
+    "evidenceCatalog": [
+      {
+        "evidenceIndex": 0,
+        "sourceKind": "human_principal",
+        "summary": "Another incident summary says duplicates happen for every channel retry."
+      },
+      {
+        "evidenceIndex": 1,
+        "sourceKind": "human_principal",
+        "summary": "One incident summary says duplicates happen only for Telegram retries."
+      }
+    ]
+  },
+  "evidences": [
+    {
+      "id": "00000000-0000-4000-8000-000000000426",
+      "source": {
+        "kind": "human_principal",
+        "principal": {
+          "kind": "sprout_user",
+          "userId": "00000000-0000-4000-8000-000000000001"
+        }
+      },
+      "summary": "Another incident summary says duplicates happen for every channel retry.",
+      "observedAt": "2026-07-28T10:00:00.000Z"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000425",
+      "source": {
+        "kind": "human_principal",
+        "principal": {
+          "kind": "sprout_user",
+          "userId": "00000000-0000-4000-8000-000000000001"
+        }
+      },
+      "summary": "One incident summary says duplicates happen only for Telegram retries.",
+      "observedAt": "2026-07-28T10:00:00.000Z"
+    }
+  ]
+}

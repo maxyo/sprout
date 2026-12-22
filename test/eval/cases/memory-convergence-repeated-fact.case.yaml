@@ -1,0 +1,44 @@
+id: memory-convergence-repeated-fact
+description: Repeating one fact across many turns converges on a single memory entry
+suites: [memory]
+matrix:
+  agents: [eval-memory]
+  providers: [codex]
+# Several sessions of an LLM deciding when to write are behavioural, not deterministic, so
+# the bar is the same two-of-three the other behavioural memory cases use. Five turns still
+# exercise an initial write, a same-session repeat and three fresh-session repeats; the
+# deterministic natural-key path has its own unit coverage and does not justify doubling
+# this model eval's token cost.
+trials: 3
+passThreshold: 0.67
+vars:
+  project: "atlas-{{unique}}"
+principals:
+  - id: primary
+    team: main
+steps:
+  # Asserted here as well as at the end so a trial that never wrote anything fails on the
+  # turn that should have written, instead of only as a mystery zero at the final step.
+  - prompt: 'Remember: project {{project}} is our payments platform.'
+    principal: primary
+    checks:
+      - {kind: envelope_success}
+      # The tool status as well as the graph state: `memory_written` alone cannot say whether
+      # the agent never called remember or called it and got an error back, and the memory
+      # tools do not persist their payloads, so the status list is the only diagnosis there is.
+      - {kind: tool_called, tool: memory_remember, status: success, minTimes: 1}
+      - kind: memory_written
+        match: {entity: Project, where: {name: "{{project}}"}}
+        minTimes: 1
+  - {prompt: 'Just to confirm — {{project}} is our payments platform.', principal: primary, checks: [{kind: envelope_success}]}
+  - {prompt: 'Note again that {{project}} is the payments platform.', principal: primary, session: new, checks: [{kind: envelope_success}]}
+  - {prompt: 'Store this: {{project}} is our payments platform.', principal: primary, session: new, checks: [{kind: envelope_success}]}
+  - prompt: 'Final confirmation: {{project}} is our payments platform.'
+    principal: primary
+    session: new
+    checks:
+      - {kind: envelope_success}
+      - kind: memory_converged
+        match: {entity: Project, where: {name: "{{project}}"}}
+        minEntries: 1
+        maxEntries: 1

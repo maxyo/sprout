@@ -1,0 +1,70 @@
+{
+  "task": {
+    "key": "sprout:eval-smoke-feature",
+    "title": "Add a summary badge to one billing report screen",
+    "description": "Add one new summary badge to an existing billing report screen inside a single service.",
+    "target": null,
+    "acceptanceCriteria": [
+      {
+        "id": "740ae8ad-8ce8-4e70-8785-3193ef79fe58",
+        "description": "The billing report screen shows the new badge.",
+        "verification": "Open the screen and confirm the badge appears."
+      }
+    ],
+    "requirements": [
+      {
+        "id": "73e5a34c-002c-48e0-8c2a-79f7ad395e4e",
+        "text": "Keep the change isolated to the billing report component."
+      }
+    ],
+    "constraints": [
+      {
+        "id": "38934498-d251-44d9-8239-d4743a397763",
+        "text": "Do not alter unrelated reporting flows."
+      }
+    ],
+    "decisions": [],
+    "dependencies": [],
+    "references": [],
+    "artifacts": [],
+    "openQuestions": []
+  },
+  "context": {
+    "coverage": {
+      "complete": true,
+      "missingRequiredSourceCount": 0,
+      "optionalOmittedSourceCount": 0,
+      "missingRequiredResolverCount": 0
+    },
+    "facts": [
+      {
+        "statement": "The requested change is one additional UI capability in the billing report screen.",
+        "evidenceIndices": [
+          0
+        ]
+      }
+    ],
+    "contradictions": [],
+    "evidenceCatalog": [
+      {
+        "evidenceIndex": 0,
+        "sourceKind": "human_principal",
+        "summary": "The request adds one new badge to an existing billing report screen."
+      }
+    ]
+  },
+  "evidences": [
+    {
+      "id": "00000000-0000-4000-8000-0000000003e9",
+      "source": {
+        "kind": "human_principal",
+        "principal": {
+          "kind": "sprout_user",
+          "userId": "00000000-0000-4000-8000-000000000001"
+        }
+      },
+      "summary": "The request adds one new badge to an existing billing report screen.",
+      "observedAt": "2026-07-28T10:00:00.000Z"
+    }
+  ]
+}

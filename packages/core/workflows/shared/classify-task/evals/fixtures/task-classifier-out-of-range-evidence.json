@@ -1,0 +1,8 @@
+{
+  "kind": "feature",
+  "scope": "component",
+  "criticality": "low",
+  "confidence": "medium",
+  "evidenceIndices": [99],
+  "rationale": "The task is a bounded feature, but the selected evidence index is not in the supplied catalog."
+}

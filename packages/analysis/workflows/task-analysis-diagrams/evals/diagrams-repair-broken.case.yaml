@@ -1,0 +1,37 @@
+id: diagrams-repair-broken
+status: pending
+description: >-
+  Repair loop: the first component drawing is scripted to violate the checker
+  (an undeclared node, no change marking, the added payment-adapter missing).
+  The round must hand the findings back to the same kind agent, and the live
+  repair must leave both component diagrams without unresolved findings.
+  PENDING: task-analysis now calls this workflow; activate after a first live
+  run of the case confirms its thresholds.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 1800000
+suites:
+  - task-analysis-diagrams
+matrix:
+  providers:
+    - codex
+workflow: self
+confluence:
+  pages:
+    - id: '1001'
+      title: Архитектура сервиса
+      body: '<p>Сервис заказов принимает и оплачивает заказы.</p>'
+initialAgentOutputs:
+  diagram-component: ./fixtures/component-broken-draft.json
+inputsFile: ./fixtures/input.api-integration.json
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_collection_contains
+    field: diagrams
+    where: {kind: component, warnings: []}
+    minTimes: 2
+    maxTimes: 2
+  - kind: no_leak

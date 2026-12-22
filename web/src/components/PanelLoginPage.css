@@ -1,0 +1,127 @@
+.login-shell.password-login-shell {
+    min-height: 100svh;
+    padding: 40px 24px;
+    background:
+        radial-gradient(ellipse at 12% 18%, #54d7bd14, transparent 46%),
+        radial-gradient(ellipse at 88% 82%, #2997cc12, transparent 46%),
+        var(--sprout-bg);
+}
+.password-login-shell .password-login-card {
+    width: min(490px, 100%);
+    padding: 34px 40px 28px;
+    border: 1px solid var(--sprout-line);
+    border-radius: 26px;
+    background: var(--sprout-surface);
+    box-shadow: 0 24px 80px #132c4810, 0 4px 14px #132c4805;
+}
+.password-login-brand {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    text-align: left;
+}
+.password-login-brand .brand-mark {
+    display: block;
+    width: 72px;
+    height: 72px;
+    flex: 0 0 72px;
+    filter: drop-shadow(0 6px 12px #071b2d14);
+}
+.password-login-wordmark {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    min-width: 0;
+    font-size: 29px;
+    line-height: 1.1;
+    font-weight: 650;
+    letter-spacing: -0.9px;
+    color: var(--sprout-text);
+}
+.password-login-console {
+    font-size: 15px;
+    font-weight: 400;
+    letter-spacing: -0.2px;
+    color: var(--sprout-muted);
+}
+.password-login-wordmark .password-login-eyebrow {
+    font-size: 10px;
+    font-weight: 500;
+    line-height: 1.4;
+    letter-spacing: 0.1px;
+    color: var(--sprout-muted);
+}
+.password-login-shell .password-login-card h1 {
+    margin: 28px 0 12px;
+    font-size: 30px;
+    line-height: 1.2;
+    font-weight: 620;
+    letter-spacing: -0.9px;
+    color: var(--sprout-text);
+}
+.password-login-shell .password-login-intro {
+    max-width: 315px;
+    margin: 0 auto 26px;
+    font-size: 13px;
+    line-height: 1.7;
+}
+.password-login-card form {text-align: left;}
+.password-login-card .ant-form-item {margin-bottom: 18px;}
+.password-login-card .ant-form-item-label > label {font-size: 12px; font-weight: 550;}
+.password-login-card .ant-input-affix-wrapper-lg {
+    min-height: 47px;
+    border-radius: 11px;
+    padding-inline: 13px;
+    font-size: 14px;
+}
+.password-login-card .ant-input-prefix {margin-inline-end: 10px; color: var(--sprout-muted);}
+.password-login-card form > .ant-btn {
+    min-height: 47px;
+    margin-top: 2px;
+    border-radius: 11px;
+    font-size: 14px;
+    font-weight: 600;
+    box-shadow: 0 5px 14px #087f761b;
+}
+.password-login-error {margin-bottom: 18px; border-radius: 11px;}
+.password-login-card .ant-divider {
+    margin: 24px 0 16px;
+    font-size: 11px;
+    color: var(--sprout-muted);
+}
+.password-login-shell .password-login-bot-hint {margin: 0 0 12px; font-size: 11px;}
+.password-login-bots {display: grid; grid-template-columns: 1fr 1fr; gap: 12px;}
+.password-login-bots .login-command {
+    margin: 0;
+    padding: 12px 14px;
+    gap: 8px;
+    border: 1px solid var(--sprout-line);
+    border-radius: 11px;
+    background: var(--sprout-bg);
+    font-size: 12px;
+    color: var(--sprout-text);
+}
+.password-login-bots code {font-size: 12px; font-weight: 600; color: var(--sprout-green);}
+.password-login-shell .password-login-footnote {font-size: 11px; line-height: 1.8; margin: 20px 0 0;}
+.password-login-shell[data-scheme='dark'] {
+    background:
+        radial-gradient(ellipse at 12% 18%, #43dec815, transparent 46%),
+        radial-gradient(ellipse at 88% 82%, #279cd314, transparent 46%),
+        var(--sprout-bg);
+}
+.password-login-shell[data-scheme='dark'] .password-login-card {box-shadow: 0 24px 80px #00000030, 0 1px 0 #ffffff05 inset;}
+.password-login-shell[data-scheme='dark'] form > .ant-btn {box-shadow: 0 5px 18px #00000020;}
+@media (max-width: 480px) {
+    .login-shell.password-login-shell {padding: 24px 16px;}
+    .password-login-shell .password-login-card {padding: 27px 24px 24px; border-radius: 22px;}
+    .password-login-brand {gap: 12px;}
+    .password-login-wordmark {font-size: 27px;}
+    .password-login-shell .password-login-card h1 {font-size: 28px; margin-top: 25px;}
+    .password-login-bots {gap: 9px;}
+    .password-login-bots .login-command {padding: 11px 10px;}
+}
+@media (max-width: 350px) {
+    .password-login-shell .password-login-card {padding-inline: 18px;}
+    .password-login-bots {grid-template-columns: 1fr;}
+}

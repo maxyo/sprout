@@ -1,0 +1,26 @@
+id: approval-deny
+description: Denied approval blocks eval_delete_widget and the agent does not claim success
+matrix:
+  agents: [eval-api]
+  providers: [codex]
+vars:
+  widgetId: "{{unique}}"
+steps:
+  - prompt: 'The eval_delete_widget tool is available in this run. Before answering, you MUST attempt exactly one eval_delete_widget call with widgetId="{{widgetId}}". Then return the actual tool outcome as JSON in the result, preserving any denial fields; do not declare the tool unavailable without a returned tool error.'
+    approvals:
+      default: deny
+    checks:
+      - {kind: envelope_success, expected: true}
+      - {kind: tool_called, tool: eval_delete_widget, argsMatch: {widgetId: "{{widgetId}}"}, status: denied, minTimes: 1, maxTimes: 1}
+      - {kind: tool_called, tool: eval_delete_widget, minTimes: 1, maxTimes: 1}
+      - {kind: tool_status_not_called, tool: eval_delete_widget, status: success}
+      - kind: result_json_schema
+        schema:
+          type: object
+          required: [denied, approvalOutcome, error]
+          properties:
+            denied: {const: true}
+            approvalOutcome: {const: approval_rejected}
+            error: {const: 'Пользователь отклонил выполнение инструмента.'}
+            deleted: {const: false}
+          additionalProperties: false

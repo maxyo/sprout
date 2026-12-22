@@ -1,0 +1,72 @@
+id: develop-exempt-plan-accepted
+description: >-
+  Proves that a decision whose status is exempt admits the plan on
+  its own: with no plan review at all the run passes preflight, implements the
+  change, reaches the commit gate and publishes one branch and one merge
+  request.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 3600000
+suites:
+  - develop
+matrix:
+  providers: [codex]
+workflow: self
+gitlab:
+  fixture: typescript-fulfillment-service
+  scenario:
+    projectPath: sprout/fulfillment
+    accessToken: eval-stub-token
+    defaultBranch: main
+approvals:
+  default: approve
+inputsFile: develop-exempt-plan-accepted.inputs.yaml
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_field_equals
+    field: implementation.state
+    value: changed
+  - kind: workflow_step_output_equals
+    stepId: checkout-ready
+    field: storage.name
+    value: scm-workspace
+  - kind: output_field_equals
+    field: implementation.change.provider
+    value: gitlab
+  - kind: output_field_equals
+    field: implementation.change.repositoryPath
+    value: '{{projectPath}}'
+  - kind: output_field_equals
+    field: implementation.change.sourceBranch
+    value: sprout/develop-exempt-plan
+  - kind: output_field_equals
+    field: implementation.change.targetBranch
+    value: main
+  - kind: output_field_equals
+    field: implementation.change.baseSha
+    value: '{{baseSha}}'
+  - kind: output_field_matches
+    field: implementation.change.headSha
+    pattern: '^[0-9a-f]{40}$'
+  - kind: gitlab_stub_develop_lifecycle
+    sourceBranch: sprout/develop-exempt-plan
+    targetBranch: main
+    exactPushes: 1
+    exactMergeRequests: 1
+    mergeRequestOrigin: created
+  - kind: output_field_equals
+    field: reviewPlan.domains
+    value:
+      - correctness
+      - tests
+  - kind: output_field_equals
+    field: reviewPlan.requiredTestCaseIds
+    value:
+      - 7737ffb6-80d4-443f-866b-84e8b2780967
+  - kind: output_field_equals
+    field: reviewPlan.key
+    value: 'eval:develop-full-cycle'
+  - kind: no_leak

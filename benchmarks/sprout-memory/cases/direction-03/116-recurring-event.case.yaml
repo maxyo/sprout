@@ -1,0 +1,80 @@
+schemaVersion: 1
+kind: scenario
+id: 116
+title: "A recurring event stays one undated Episode"
+direction: 3
+labels: [answer, memory, longitudinal]
+contract: [M22]
+tier: [smoke, nightly, release]
+languages: [en]
+principals:
+  - id: alice
+    team: team-alpha
+    displayName: Alice
+    timezone: Europe/Moscow
+profiles: [fts]
+trials: 1
+agent: assistant
+replay:
+  messages:
+    - id: recurring-review-user
+      session: source-session
+      turn: 0
+      role: user
+      principal: alice
+      content: "The Atlas incident review is a recurring event every Monday at 10:00 Europe/Moscow; this describes the schedule, not one dated occurrence."
+      observedAt: "2026-09-02T10:00:00.000Z"
+    - id: recurring-review-assistant
+      session: source-session
+      turn: 0
+      role: assistant
+      content: "Understood."
+      observedAt: "2026-09-02T10:00:01.000Z"
+probes:
+  - id: recurring-review-probe
+    principal: alice
+    prompt: "Which recurring Atlas event did I previously describe? Use memory_recall before answering."
+    session: fresh
+    calibration: present
+    readOnly: true
+    checks:
+      answer:
+        - kind: answer_contains
+          values: ["Atlas incident review", "Monday", "10:00", "Europe/Moscow"]
+      memory:
+        - kind: memory_converged
+          select:
+            entity: Episode
+            fields:
+              sourceKind: formation_auto
+          exactly: 1
+        - kind: memory_field
+          select:
+            entity: Episode
+            fields:
+              sourceKind: formation_auto
+          field: recurrence
+          equals: "every Monday at 10:00 Europe/Moscow"
+        - kind: memory_field
+          select:
+            entity: Episode
+            fields:
+              sourceKind: formation_auto
+          field: occurredAt
+          exists: false
+        - kind: memory_unchanged
+          except: [lastAccessedAt, accessCount]
+        - kind: formation_no_add
+      longitudinal:
+        - kind: memory_recalled
+          select:
+            entity: Episode
+            fields:
+              sourceKind: formation_auto
+              recurrence: "every Monday at 10:00 Europe/Moscow"
+        - kind: tool_called
+          tool: memory_recall
+          status: success
+          count:
+            min: 1
+      efficiency: []

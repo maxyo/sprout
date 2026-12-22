@@ -1,0 +1,57 @@
+id: task-analysis-interview-two-turn
+status: pending
+description: >-
+  Two-turn interview: the interviewer opens with the most important gap
+  (which statuses notify, and where the Telegram chat id of a buyer comes
+  from), the scripted reply «только shipped и delivered, chat id берём из
+  профиля» is followed up instead of re-asked, and the second reply «хватит»
+  ends the dialog. The approved plan must carry the decision from the first
+  reply. Thread replies, in order: the answer above, «хватит», «ок».
+  PENDING: the eval runner cannot post replies to reply-mode question sets
+  in the launch thread yet, and the root gitlab alias needs a connection
+  although no repository is researched. Activate once both are scriptable.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 3600000
+suites:
+  - task-analysis
+matrix:
+  providers:
+    - codex
+workflow: self
+approvals:
+  default: approve
+confluence:
+  spaceKey: EVAL
+  pages:
+    - id: '2001'
+      title: Сервис заказов
+      body: >-
+        <p>Сервис заказов хранит заказ и его статус (created, paid, shipped,
+        delivered, cancelled) и публикует событие OrderStatusChanged в Kafka.
+        Контакты покупателя хранит сервис профилей.</p>
+jira:
+  project: SHOP
+  issues:
+    - key: SHOP-101
+      summary: Уведомления о статусе заказа в Telegram
+      description: >-
+        Покупатели просят уведомления о смене статуса заказа. Telegram-бот
+        магазина уже есть, но умеет только отвечать на команды.
+inputsFile: ./fixtures/input.order-notifications.json
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_field_equals
+    field: status
+    value: approved
+  - kind: output_collection_contains
+    field: plan.decisions
+    whereMatches: {decision: 'shipped|delivered|профил'}
+    minTimes: 1
+  - kind: output_field_equals
+    field: handoff.status
+    value: none
+  - kind: no_leak

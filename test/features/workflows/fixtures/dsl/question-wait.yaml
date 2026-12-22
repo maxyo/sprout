@@ -1,0 +1,24 @@
+dslVersion: 3
+name: fixture.question-wait
+inputSchema: sprout://contracts/fixture-question-wait-input
+outputSchema: sprout://contracts/fixture-question-wait-output
+steps:
+  clarify:
+    questionSet:
+      when: ${inputs.needsClarification}
+      idempotencyKey: ${inputs.questionSetId}
+      policy: quorum
+      responders:
+        - user-alpha
+        - user-beta
+        - user-gamma
+      quorum: 2
+      timeoutMs: 120000
+      questions:
+        - id: scope
+          prompt: Which scope should be used?
+        - id: deadline
+          prompt: What deadline applies?
+          required: false
+returns:
+  answers: ${steps.clarify.output}

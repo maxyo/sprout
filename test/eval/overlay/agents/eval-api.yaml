@@ -1,0 +1,16 @@
+schemaVersion: 2
+name: eval-api
+identity:
+  description: Eval-only Docker agent for controlled runtime and tool-contract verification
+llm:
+  profile: balanced
+runtime:
+  mode: agent
+tools:
+  - eval_fetch_widget
+  - eval_list_widgets
+  - eval_delete_widget
+  - eval_get_invoice
+  - eval_call_gitlab_api
+  - eval_fetch_report
+  - eval_lookup_account

@@ -1,0 +1,269 @@
+dslVersion: 3
+name: plan-attempt
+entrypoint: false
+description: Writes one technical plan draft for a task and has it independently reviewed.
+goal: Produce one draft and the verdict that says whether it may be implemented as written.
+integrations:
+  source: gitlab
+agents:
+  include:
+    - ../agents
+inputSchema:
+  type: object
+  additionalProperties: false
+  required:
+    - request
+    - orientation
+    - classification
+    - repositories
+    - depth
+    - probes
+    - memoryContext
+    - memoryDelivery
+    - previousDraft
+    - previousVerdict
+    - attempt
+  properties:
+    request:
+      $ref: sprout://contracts/plan-task-input
+    orientation:
+      anyOf:
+        - $ref: sprout://contracts/repository-orientation
+        - type: 'null'
+      description: What the scout learned about the repositories, or null on the light path.
+    classification:
+      $ref: sprout://contracts/classify-task-output
+    repositories:
+      type: array
+      minItems: 1
+      maxItems: 17
+      description: Every prepared planning checkout, the primary one first.
+      items:
+        $ref: sprout://contracts/scm-planning-workspace-entry
+    depth:
+      $ref: sprout://contracts/scm-research-depth
+    probes:
+      type: array
+      maxItems: 8
+      description: Probe findings this depth produced. Empty on the light path.
+      items:
+        $ref: sprout://contracts/repository-probe
+    memoryContext:
+      type: string
+      description: >-
+        Compact digest of what the team already remembers about this repository. Non-authoritative orientation from an earlier revision, empty when memory had nothing.
+    memoryDelivery:
+      type: object
+      additionalProperties: false
+      required: [ text, references ]
+      properties:
+        text: { type: string, description: Exact retained memory text forwarded to the agent. }
+        references:
+          type: array
+          description: Only records whose rendered fields survive the text budget.
+          items:
+            type: object
+            additionalProperties: false
+            required: [ entity, id ]
+            properties:
+              entity: { type: string, minLength: 1 }
+              id: { type: string, minLength: 1 }
+    previousDraft:
+      anyOf:
+        - $ref: sprout://contracts/technical-plan-draft
+        - type: 'null'
+      description: The draft the reviewer refused, or null on the first attempt.
+    previousVerdict:
+      anyOf:
+        - $ref: sprout://contracts/scm-plan-review-verdict
+        - type: 'null'
+      description: The verdict this attempt has to answer, or null on the first attempt.
+    attempt:
+      type: integer
+      minimum: 0
+      maximum: 9
+      description: Zero-based attempt number. Zero is the first draft, not a revision.
+outputSchema: sprout://contracts/scm-plan-attempt
+steps:
+  clarification-questions:
+    value: >-
+      ${((inputs.previousDraft?.questions ?? []).some((question) => (question.blocking)) ? (inputs.previousDraft?.questions ?? []).filter((question) => (question.blocking)).map((question) => (({"id": deterministicUuid(({"question": question.text, "context": question.context})), "prompt": (question.text + ((question.context === "") ? "" : ("\n" + question.context))), "required": true}))) : [({"id": "planning", "prompt": "Что нужно уточнить или изменить в плане?", "required": true})])}
+  clarification:
+    when: "${((inputs.previousVerdict?.nextAction ?? \"\") === \"resolve_questions\")}"
+    questionSet:
+      idempotencyKey: "${(((\"plan-questions:\" + inputs.request.task.key) + \":\") + string(inputs.attempt))}"
+      policy: first
+      timeoutMs: 86400000
+      questions: ${steps["clarification-questions"].output}
+  clarification-notes:
+    report: internal
+    with:
+      notes: ${inputs.request.notes}
+      answers: ${steps.clarification.output?.answers ?? []}
+      questions: ${steps["clarification-questions"].output}
+    code: |
+      const answers = inputs.answers.map(answer => inputs.questions.map(question => {
+        const response = answer.response;
+        const value = response !== null && typeof response === "object" && !Array.isArray(response)
+          ? String(response[question.id] ?? "") : "";
+        return question.prompt + "\n" + value;
+      }).join("\n\n")).join("\n\n");
+      return inputs.notes + "\nPlanning clarification: " + answers;
+    outputSchema: { type: string }
+
+  draft-full:
+    agent: technical-planner
+    memoryDelivery: ${[inputs.memoryDelivery]}
+    mounts: &attemptMounts "${inputs.repositories.map((entry) => (entry.mount))}"
+    when: "${(inputs.depth.depth !== \"minimal\")}"
+    llm:
+      profile: smart
+    with:
+      task: &attemptTask ${inputs.request.task}
+      documents: &attemptDocuments ${inputs.request.documents}
+      notes: &attemptNotes ${steps["clarification-notes"].output}
+      amendments: &attemptAmendments ${inputs.request.amendments}
+      memoryContext: &attemptMemory ${inputs.memoryContext}
+      orientation: ${inputs.orientation}
+      classification: &attemptClassification ${inputs.classification}
+      repositories: &attemptRepositories ${inputs.repositories}
+      repositoryGaps: &attemptGaps ${inputs.request.repositoryContext.gaps}
+      depth: &attemptDepth ${inputs.depth}
+      probes: ${inputs.probes}
+      revision: &attemptRevision
+        attempt: ${inputs.attempt}
+        previousPlan: ${inputs.previousDraft}
+        previousReview: ${inputs.previousVerdict}
+  draft-light:
+    agent: technical-planner
+    memoryDelivery: ${[inputs.memoryDelivery]}
+    mounts: *attemptMounts
+    when: "${(inputs.depth.depth === \"minimal\")}"
+    llm:
+      profile: balanced
+    with:
+      task: *attemptTask
+      documents: *attemptDocuments
+      notes: *attemptNotes
+      amendments: *attemptAmendments
+      memoryContext: *attemptMemory
+      orientation: null
+      classification: *attemptClassification
+      repositories: *attemptRepositories
+      repositoryGaps: *attemptGaps
+      depth: *attemptDepth
+      probes: []
+      revision: *attemptRevision
+  draft-expanded:
+    agent: technical-planner
+    memoryDelivery: ${[inputs.memoryDelivery]}
+    mounts: *attemptMounts
+    when: "${((steps[\"draft-light\"].output?.complexityLevel ?? \"\") === \"high\")}"
+    llm: { profile: smart }
+    with:
+      task: *attemptTask
+      documents: *attemptDocuments
+      notes: *attemptNotes
+      amendments: *attemptAmendments
+      memoryContext: *attemptMemory
+      orientation: null
+      classification: *attemptClassification
+      repositories: *attemptRepositories
+      repositoryGaps: *attemptGaps
+      depth: *attemptDepth
+      probes: []
+      revision:
+        attempt: ${inputs.attempt}
+        previousPlan: ${steps["draft-light"].output}
+        previousReview: ${inputs.previousVerdict}
+      expansionReason: High complexity discovered during the initial repository pass. Produce a detailed decomposition and verification plan using the mounted sources.
+  draft:
+    report: internal
+    with:
+      draft: ${requirePresent(steps["draft-expanded"].output ?? steps["draft-full"].output ?? steps["draft-light"].output, "Planning produced no draft.")}
+    code: |
+      return {
+        ...inputs.draft,
+        steps: requireNonEmpty(inputs.draft.steps.map((step, index) => ({
+          ...step,
+          affectedPaths: requireMaxSize(distinctBy([
+            ...step.affectedPaths,
+            ...inputs.draft.testCases.filter(testCase => testCase.automation === "required" && testCase.stepIndices.includes(index))
+              .flatMap(testCase => testCase.affectedPaths)
+          ], path => path), 128)
+        })))
+      };
+    outputSchema: sprout://contracts/technical-plan-draft
+
+  gate:
+    report: internal
+    select:
+      - when: >-
+          ${((steps.draft.output.questions.some((question) => (question.blocking)) || inputs.request.task.openQuestions.some((question) => (question.blocking))) || (size(inputs.request.repositoryContext.gaps) > 0))}
+        value:
+          required: true
+          reason: unresolved_plan_requirements
+      - when: >-
+          ${((inputs.classification.profile.criticality === "high") || steps.draft.output.risks.some((risk) => (((risk.impact === "high") || memberOf(risk.flag, ["authentication", "authorization", "data_migration", "sensitive_data", "irreversible_side_effect"])))))}
+        value: { required: true, reason: high_consequence }
+      - when: "${(inputs.request.review === \"always\")}"
+        value:
+          required: true
+          reason: caller_requested_review
+      - when: "${(inputs.request.review === \"never\")}"
+        value:
+          required: false
+          reason: caller_waived_review
+      - when: "${memberOf(inputs.classification.profile.scope, [\"system\", \"cross_component\"])}"
+        value:
+          required: true
+          reason: wide_scope
+      - when: "${(inputs.classification.profile.confidence === \"low\")}"
+        value:
+          required: true
+          reason: low_classification_confidence
+      - when: >-
+          ${steps.draft.output.risks.some((risk) => ((((risk.likelihood === "high") && memberOf(risk.impact, ["medium", "high"])) || ((risk.impact === "high") && memberOf(risk.likelihood, ["medium", "high"])))))}
+        value:
+          required: true
+          reason: high_risk_exposure
+      - when: "${(steps.draft.output.complexityLevel === \"high\")}"
+        value:
+          required: true
+          reason: high_complexity
+      - when: >-
+          ${(((inputs.classification.profile.criticality === "low") && memberOf(inputs.classification.profile.scope, ["local", "component"])) && (steps.draft.output.complexityLevel === "low"))}
+        value:
+          required: false
+          reason: bounded_plan_implementation_audit
+      - when: >-
+          ${inputs.request.task.acceptanceCriteria.some((criterion) => (((!steps.draft.output.steps.some((step) => (memberOf(criterion.id, step.acceptanceCriterionIds)))) || (!steps.draft.output.testCases.some((testCase) => (memberOf(criterion.id, testCase.acceptanceCriterionIds)))))))}
+        value:
+          required: true
+          reason: unresolved_plan_requirements
+      - value:
+          required: false
+          reason: local_low_risk
+    outputSchema: sprout://contracts/scm-plan-review-gate
+  review:
+    workflow: review-plan
+    when: ${steps.gate.output.required}
+    with:
+      task: ${inputs.request.task}
+      amendments: *attemptAmendments
+      draft: ${steps.draft.output}
+      orientation: ${inputs.orientation}
+      depth: ${inputs.depth}
+      repositories: ${inputs.repositories}
+      repositoryGaps: ${inputs.request.repositoryContext.gaps}
+  verdict:
+    report: internal
+    value:
+      draft: ${steps.draft.output}
+      verdict: ${steps.review.output}
+      reviewGate: ${steps.gate.output}
+      attempt: ${inputs.attempt}
+      accepted: >-
+        ${((!steps.gate.output.required) || ((steps.review.output?.status ?? "changes_requested") === "approved"))}
+    outputSchema: sprout://contracts/scm-plan-attempt
+returns: ${steps.verdict.output}

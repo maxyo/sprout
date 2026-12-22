@@ -1,0 +1,105 @@
+id: jira-develop-stored-plan-reused
+description: >-
+  An unchanged version-2 stored plan is reused without another planning pass.
+  The property and ADF fixture are captured through the real publication helper,
+  validated through the current plan contract, and bound to the exact task and
+  deterministic repository baseline. Its admission is explicitly exempt; no
+  historical independent model review is claimed. This run must independently
+  audit the implementation, reach merge readiness, and leave the stored plan
+  untouched. GitLab CI status is simulated for the final branch SHA.
+type: workflow
+status: active
+trials: 1
+passThreshold: 1
+timeoutMs: 3000000
+suites:
+  - jira-develop
+matrix:
+  providers: [codex]
+workflow: self
+gitlab:
+  fixture: typescript-fulfillment-service
+  scenario:
+    projectPath: sprout/fulfillment-jira-develop
+    accessToken: eval-stub-token
+    defaultBranch: main
+    pipelines:
+      - id: 1
+        status: success
+jira:
+  project: FUL
+  issues:
+    - key: FUL-701
+      summary: Reject reservations for blocked customers
+      descriptionAdfFile: ./fixtures/stored-plan-description.json
+      status: To Do
+      propertiesFile: ./fixtures/stored-plan.json
+# jira-develop binds its knowledge alias at the root; provide the local Confluence fixture even when no page is read.
+confluence:
+  spaceKey: FUL
+  pages:
+    - id: '9701'
+      title: Fulfillment repository context
+      body: The Jira issue contains the complete requested change.
+      bodyFormat: plain
+approvals:
+  default: approve
+inputs:
+  issueKey: FUL-701
+  requireAcceptanceCriteria: false
+  repository: sprout/fulfillment-jira-develop
+  baseRef: main
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_field_equals
+    field: status
+    value: developed
+  - kind: output_field_equals
+    field: reasonCode
+    value: audit_approved
+  - kind: workflow_step_output_equals
+    stepId: stored
+    field: usable
+    value: true
+  - kind: workflow_step_output_equals
+    stepId: observe
+    field: storedPlan.version
+    value: 2
+  # The point of the case: the plan came out of the issue, not out of a run.
+  - kind: output_field_equals
+    field: planSource
+    value: stored
+  - kind: output_field_equals
+    field: implementation.state
+    value: changed
+  - kind: output_field_equals
+    field: transitions.start.status
+    value: applied
+  - kind: output_field_equals
+    field: transitions.finish.status
+    value: applied
+  - kind: output_field_equals
+    field: comment.status
+    value: applied
+  # Read the issue back rather than trusting the transition report: a stub that
+  # accepted the transition without moving the issue would otherwise pass.
+  - kind: jira_stub_issue_status_equals
+    issueKey: FUL-701
+    status: In Review
+  # Reuse means the description was never touched, and the property was never
+  # rewritten with a value equal to the one already there.
+  - kind: jira_stub_mutation_count
+    mutation: description_upsert
+    exact: 0
+  - kind: jira_stub_mutation_count
+    mutation: property
+    exact: 0
+  - kind: jira_stub_mutation_count
+    mutation: transition
+    exact: 2
+  - kind: jira_stub_mutation_count
+    mutation: comment
+    exact: 1
+  - kind: no_leak

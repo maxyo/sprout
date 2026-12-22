@@ -1,0 +1,146 @@
+---
+- name: Validate Sprout retention scope
+  ansible.builtin.assert:
+    that:
+      - sprout_retention_generations | int >= 2
+      - sprout_retention_generations | int <= 100
+      - sprout_release_id is match('^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$')
+      - sprout_data_dir is match('^/(?!$)(?!.*(?:^|/)\.\.?(?:/|$))(?!.*//).+$')
+
+- name: Require healthy service before retention
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ sprout_http_port }}/health/{{ item }}"
+    status_code: 200
+    return_content: true
+  loop: [startup, ready]
+  register: sprout_retention_health
+  failed_when: sprout_retention_health.json.status | default('down') != 'up'
+
+- name: Read running release before retention
+  ansible.builtin.command:
+    argv: [docker, container, inspect, --format, "{{ '{\"image\":{{json .Config.Image}},\"running\":{{json .State.Running}}}' }}", "{{ sprout_container_name }}"]
+  register: sprout_retention_container
+  changed_when: false
+
+- name: Require the intended release to be running
+  ansible.builtin.assert:
+    that:
+      - (sprout_retention_container.stdout | from_json).running
+      - (sprout_retention_container.stdout | from_json).image == 'sprout-app:' ~ sprout_release_id
+
+- name: Inspect backup root without following symlinks
+  ansible.builtin.stat:
+    path: "{{ sprout_data_dir }}/backups"
+    follow: false
+  register: sprout_retention_backup_root
+
+- name: Require an ordinary backup directory when present
+  ansible.builtin.assert:
+    that:
+      - not sprout_retention_backup_root.stat.exists or (sprout_retention_backup_root.stat.isdir | default(false) and not sprout_retention_backup_root.stat.islnk)
+
+- name: List immediate release backup directories
+  ansible.builtin.find:
+    paths: "{{ sprout_data_dir }}/backups"
+    file_type: directory
+    recurse: false
+    follow: false
+    use_regex: true
+    patterns: ['^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$']
+  register: sprout_retention_backups
+  when: sprout_retention_backup_root.stat.exists
+
+- name: Identify ordinary cold database backup files
+  ansible.builtin.find:
+    paths: "{{ sprout_data_dir }}/backups"
+    file_type: file
+    recurse: true
+    depth: 2
+    follow: false
+    patterns: [tasks.sqlite, memory.sqlite]
+  register: sprout_retention_backup_files
+  when: sprout_retention_backup_root.stat.exists
+
+- name: Order available backup generations
+  ansible.builtin.set_fact:
+    sprout_retention_backup_names: >-
+      {{ sprout_retention_backups.files | default([])
+         | selectattr('path', 'in', sprout_retention_backup_files.files | default([]) | map(attribute='path') | map('dirname') | list)
+         | sort(attribute='mtime', reverse=true)
+         | map(attribute='path') | map('basename') | list }}
+
+- name: Select retained backups with current backup protected
+  ansible.builtin.set_fact:
+    sprout_retention_keep_backups: >-
+      {{ (([sprout_release_id] if sprout_release_id in sprout_retention_backup_names else [])
+          + sprout_retention_backup_names) | unique | list }}
+
+- name: Bound retained backup generations
+  ansible.builtin.set_fact:
+    sprout_retention_keep_backups: "{{ sprout_retention_keep_backups[:sprout_retention_generations | int] }}"
+
+- name: List Sprout image references
+  ansible.builtin.command:
+    argv: [docker, image, ls, --no-trunc, --format, "{{ '{{json .}}' }}", --filter, 'reference=sprout-app:*', --filter, 'reference=sprout-worker:*']
+  register: sprout_retention_image_listing
+  changed_when: false
+
+- name: Decode image inventory
+  ansible.builtin.set_fact:
+    sprout_retention_images: "{{ sprout_retention_image_listing.stdout_lines | map('from_json') | list }}"
+
+- name: Select current and previous release images
+  ansible.builtin.set_fact:
+    sprout_retention_keep_releases: >-
+      {{ ([sprout_release_id]
+          + ([sprout_previous_release_id] if sprout_previous_release_id | default('') | length > 0 else [])
+          + sprout_retention_keep_backups
+          + (sprout_retention_images | selectattr('Repository', 'equalto', 'sprout-app')
+             | sort(attribute='CreatedAt', reverse=true) | map(attribute='Tag') | list)) | unique | list }}
+
+- name: Bound retained image generations
+  ansible.builtin.set_fact:
+    sprout_retention_keep_releases: "{{ sprout_retention_keep_releases[:sprout_retention_generations | int] }}"
+
+- name: List all containers including stopped containers
+  ansible.builtin.command:
+    argv: [docker, container, ls, --all, --quiet]
+  register: sprout_retention_container_ids
+  changed_when: false
+
+- name: Read images referenced by containers
+  ansible.builtin.command:
+    argv: "{{ ['docker', 'container', 'inspect', '--format', '{{.Image}}'] + sprout_retention_container_ids.stdout_lines }}"
+  register: sprout_retention_used_images
+  changed_when: false
+  when: sprout_retention_container_ids.stdout_lines | length > 0
+
+- name: Build exact image deletion list
+  ansible.builtin.set_fact:
+    sprout_retention_remove_images: >-
+      {{ (sprout_retention_images | selectattr('Repository', 'in', ['sprout-app', 'sprout-worker'])
+          | rejectattr('Tag', 'in', sprout_retention_keep_releases)
+          | selectattr('Tag', 'match', '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$')
+          | rejectattr('ID', 'in', sprout_retention_used_images.stdout_lines | default([])) | list) }}
+
+- name: Report exact retention scope
+  ansible.builtin.debug:
+    msg:
+      keep_backups: "{{ sprout_retention_keep_backups }}"
+      keep_release_images: "{{ sprout_retention_keep_releases }}"
+      remove_backups: "{{ sprout_retention_backup_names | difference(sprout_retention_keep_backups) | sort }}"
+      remove_image_tags: "{{ sprout_retention_remove_images | map(attribute='Repository') | zip(sprout_retention_remove_images | map(attribute='Tag')) | map('join', ':') | list }}"
+
+- name: Remove only unreferenced old Sprout image tags
+  ansible.builtin.command:
+    argv: [docker, image, rm, "{{ item.Repository }}:{{ item.Tag }}"]
+  loop: "{{ sprout_retention_remove_images }}"
+  loop_control:
+    label: "{{ item.Repository }}:{{ item.Tag }}"
+  changed_when: true
+
+- name: Remove old immediate backup directories
+  ansible.builtin.file:
+    path: "{{ sprout_data_dir }}/backups/{{ item }}"
+    state: absent
+  loop: "{{ sprout_retention_backup_names | difference(sprout_retention_keep_backups) | sort }}"

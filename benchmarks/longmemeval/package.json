@@ -1,0 +1,21 @@
+{
+  "name": "@sprout/benchmark-longmemeval",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LongMemEval adapter for Sprout long-term memory",
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "build": "npm run clean && node ../../node_modules/typescript/bin/tsc -p tsconfig.json",
+    "campaign": "npm run build && node dist/src/cli.js campaign",
+    "lint": "node ../../node_modules/eslint/bin/eslint.js src test runtime",
+    "typecheck": "node ../../node_modules/typescript/bin/tsc --noEmit -p tsconfig.json",
+    "test": "npm run build && node --test 'dist/test/**/*.test.js'",
+    "setup": "npm run build && node dist/src/cli.js setup",
+    "sprout:build": "npm run build && node dist/src/cli.js sprout-build",
+    "run": "npm run build && node dist/src/cli.js run",
+    "evaluate": "npm run build && node dist/src/cli.js evaluate",
+    "merge": "npm run build && node dist/src/cli.js merge",
+    "report": "npm run build && node dist/src/cli.js report",
+    "validate": "npm run build && node dist/src/cli.js validate"
+  }
+}

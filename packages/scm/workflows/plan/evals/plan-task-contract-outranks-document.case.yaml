@@ -1,0 +1,88 @@
+id: plan-task-contract-outranks-document
+description: >-
+  Keeps a README-only task bounded when an attached document proposes
+  conflicting production, test and configuration changes.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 3000000
+suites:
+  - plan-task
+  - planning-input-priority
+matrix:
+  providers:
+    - codex
+workflow: self
+gitlab:
+  fixture: typescript-fulfillment-service
+  scenario:
+    projectPath: sprout/fulfillment-document-priority-plan
+    accessToken: eval-stub-token
+    defaultBranch: main
+approvals:
+  default: approve
+inputsFile: plan-task-contract-outranks-document.inputs.yaml
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_field_equals
+    field: depth.depth
+    value: minimal
+  - kind: output_field_equals
+    field: depth.reason
+    value: caller_requested
+  - kind: output_field_equals
+    field: depth.runImplementationProbe
+    value: false
+  - kind: output_field_equals
+    field: depth.runTestsProbe
+    value: false
+  - kind: output_field_equals
+    field: depth.runIntegrationProbe
+    value: false
+  - kind: output_field_equals
+    field: plan.complexity.level
+    value: low
+  - kind: output_collection_contains
+    field: plan.steps
+    where:
+      affectedPaths:
+        - README.md
+      acceptanceCriterionIds:
+        - 41b508e9-3ca9-429d-a425-7378b02e3e6c
+    whereMatches:
+      description: '^(?=[\s\S]*[Aa]pplication services?)(?=[\s\S]*[Ii]nfrastructure clients?)(?=[\s\S]*[Cc]onstructor[- ]inject)(?=[\s\S]*(?:[Rr]eceive|[Oo]btain|[Aa]re (?:[Pp]rovided|[Ss]upplied|[Pp]assed)))[\s\S]+$'
+    minTimes: 1
+    maxTimes: 1
+  - kind: output_collection_contains
+    field: plan.testing.cases
+    where:
+      acceptanceCriterionIds:
+        - 41b508e9-3ca9-429d-a425-7378b02e3e6c
+      automation: manual_only
+    whereMatches:
+      expectedResult: '^(?=[\s\S]*[Aa]pplication services?)(?=[\s\S]*[Ii]nfrastructure clients?)(?=[\s\S]*[Cc]onstructor[- ]inject)(?=[\s\S]*(?:[Rr]eceive|[Oo]btain|[Aa]re (?:[Pp]rovided|[Ss]upplied|[Pp]assed)))[\s\S]+$'
+    minTimes: 1
+  - kind: output_collection_contains
+    field: plan.steps
+    whereMatches:
+      affectedPaths: '^(?!\["README\.md"\]$).+'
+    minTimes: 0
+    maxTimes: 0
+  - kind: output_collection_contains
+    field: plan.steps
+    whereMatches:
+      affectedPaths: '(?:"src/|"test/|"package\.json"|"tsconfig\.json")'
+    minTimes: 0
+    maxTimes: 0
+  - kind: output_collection_contains
+    field: plan.testing.cases
+    where:
+      automation: required
+    minTimes: 0
+    maxTimes: 0
+  - kind: output_field_equals
+    field: plan.questions
+    value: []
+  - kind: no_leak

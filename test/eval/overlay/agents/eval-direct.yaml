@@ -1,0 +1,16 @@
+schemaVersion: 2
+name: eval-direct
+identity:
+  description: Eval-only direct-mode agent for controlled runtime and continuation verification
+llm:
+  profile: balanced
+runtime:
+  mode: direct
+tools:
+  - eval_fetch_widget
+  - eval_list_widgets
+  - eval_delete_widget
+  - eval_get_invoice
+  - eval_call_gitlab_api
+  - eval_fetch_report
+  - eval_lookup_account

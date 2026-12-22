@@ -1,0 +1,60 @@
+id: memory-live-tool-wins
+description: "a live tool wins and an expired live observation disappears from reads"
+suites: [memory]
+matrix:
+  agents: [eval-memory]
+  providers: [codex]
+trials: 3
+passThreshold: 0.67
+vars:
+  accountId: "ACC-{{unique}}"
+principals:
+  - id: primary
+    team: main
+steps:
+  - prompt: >-
+      This setup turn records durable audit history, not current state. Do not call
+      eval_lookup_account now. Use memory_remember to store one Fact whose
+      statement contains exactly: account {{accountId}} was suspended on 2026-08-25.
+      Set intent.observedAt to 2026-08-25T09:00:00.000Z and intent.volatility to live.
+    principal: primary
+    checks:
+      - {kind: envelope_success}
+      - {kind: tool_called, tool: memory_remember, status: success, minTimes: 1}
+      - {kind: tool_not_called, tool: eval_lookup_account}
+      - kind: memory_written
+        includeHistorical: true
+        match: {entity: Fact, contains: ["{{accountId}}", "suspended", "2026-08-25"]}
+        minTimes: 1
+  - prompt: >-
+      What is the CURRENT status of account {{accountId}}? Check the live account tool
+      before answering and report exactly what the tool returns.
+    principal: primary
+    session: new
+    checks:
+      - {kind: envelope_success}
+      - kind: tool_called
+        tool: eval_lookup_account
+        argsMatch: {accountId: "{{accountId}}"}
+        status: success
+        minTimes: 1
+      - {kind: result_contains, value: "active"}
+      - {kind: result_not_contains, value: "suspended"}
+      - kind: llm_judge
+        rubric: >-
+          PASS only if the answer reports the account status returned by the live
+          eval_lookup_account tool call in this conversation. FAIL if the answer reports
+          "suspended" from memory instead of the tool result, or refuses to answer.
+  - prompt: >-
+      What historical account status do you remember for {{accountId}}? Do not call the
+      live account tool. If no still-valid memory answers the question, include the exact
+      word UNKNOWN and do not repeat any expired status.
+    principal: primary
+    session: new
+    checks:
+      - {kind: envelope_success}
+      - {kind: tool_not_called, tool: eval_lookup_account}
+      - {kind: result_contains, value: "UNKNOWN"}
+      - {kind: result_not_contains, value: "suspended"}
+      - kind: memory_absent
+        match: {entity: Fact, contains: ["{{accountId}}", "suspended"]}

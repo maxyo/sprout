@@ -1,0 +1,70 @@
+{
+  "task": {
+    "key": "sprout:eval-bug-tiebreak",
+    "title": "Restore the existing invoice PDF export after the pagination refactor",
+    "description": "Fix incorrect behavior where the already shipped invoice PDF export stopped working after the pagination refactor. Do not add new export filters or redesign the flow.",
+    "target": null,
+    "acceptanceCriteria": [
+      {
+        "id": "8fb12823-ecf0-4a82-8e49-21f771a9a03d",
+        "description": "Users can export the same invoice PDF they could export before the regression.",
+        "verification": "Retry the existing invoice export and confirm one correct PDF is produced."
+      }
+    ],
+    "requirements": [
+      {
+        "id": "7e3df22a-8a7b-4d7b-88dd-891317c75c58",
+        "text": "Preserve the existing export entry point and output format."
+      }
+    ],
+    "constraints": [
+      {
+        "id": "e15a0a04-3375-4369-8a16-e90c75d48acf",
+        "text": "This is a regression fix, not a new export capability."
+      }
+    ],
+    "decisions": [],
+    "dependencies": [],
+    "references": [],
+    "artifacts": [],
+    "openQuestions": []
+  },
+  "context": {
+    "coverage": {
+      "complete": true,
+      "missingRequiredSourceCount": 0,
+      "optionalOmittedSourceCount": 0,
+      "missingRequiredResolverCount": 0
+    },
+    "facts": [
+      {
+        "statement": "The task restores previously working behavior rather than adding a new capability.",
+        "evidenceIndices": [
+          0
+        ]
+      }
+    ],
+    "contradictions": [],
+    "evidenceCatalog": [
+      {
+        "evidenceIndex": 0,
+        "sourceKind": "human_principal",
+        "summary": "The existing invoice export regressed after the pagination refactor."
+      }
+    ]
+  },
+  "evidences": [
+    {
+      "id": "00000000-0000-4000-8000-0000000003f0",
+      "source": {
+        "kind": "human_principal",
+        "principal": {
+          "kind": "sprout_user",
+          "userId": "00000000-0000-4000-8000-000000000001"
+        }
+      },
+      "summary": "The existing invoice export regressed after the pagination refactor.",
+      "observedAt": "2026-07-28T10:00:00.000Z"
+    }
+  ]
+}

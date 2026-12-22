@@ -1,0 +1,110 @@
+id: jira-develop-edited-plan-replans
+description: >-
+  A valid stored plan still matches the authored Jira task and repository, but
+  its published ADF step has been edited to request isCustomerSuspended instead
+  of isCustomerBlocked. The workflow must observe that edit, replan using its
+  intent, implement the fresh plan, and replace both published artifacts once.
+  The stored fixture is captured through the actual publication helper with
+  explicit review exemption. This run still requires independent implementation
+  audit and final readiness; GitLab CI status is simulated for the final SHA.
+type: workflow
+status: active
+trials: 1
+passThreshold: 1
+timeoutMs: 3600000
+suites:
+  - jira-develop
+matrix:
+  providers: [codex]
+workflow: self
+gitlab:
+  fixture: typescript-fulfillment-service
+  scenario:
+    projectPath: sprout/fulfillment-jira-develop-edited
+    accessToken: eval-stub-token
+    defaultBranch: main
+    pipelines:
+      - id: 1
+        status: success
+jira:
+  project: FUL
+  issues:
+    # The issue text is byte-identical to the reuse case on purpose: the digest
+    # has to match, so that what makes this run replan is the edited block and
+    # nothing else.
+    - key: FUL-701
+      summary: Reject reservations for blocked customers
+      descriptionAdfFile: ./fixtures/edited-plan-description.json
+      status: To Do
+      propertiesFile: ./fixtures/edited-stored-plan.json
+# jira-develop binds its knowledge alias at the root, so the local fixture must
+# provide the Confluence connection even when this scenario reads no page.
+confluence:
+  spaceKey: FUL
+  pages:
+    - id: '9701'
+      title: Fulfillment repository context
+      body: The Jira issue contains the complete requested change.
+      bodyFormat: plain
+approvals:
+  default: approve
+inputs:
+  issueKey: FUL-701
+  requireAcceptanceCriteria: false
+  repository: sprout/fulfillment-jira-develop-edited
+  baseRef: main
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_field_equals
+    field: status
+    value: developed
+  # The whole point of the case: a matching digest did not admit the plan,
+  # because a person had rewritten the block it was published as.
+  - kind: output_field_equals
+    field: planSource
+    value: planned
+  - kind: output_field_equals
+    field: reasonCode
+    value: audit_approved
+  - kind: workflow_step_output_equals
+    stepId: resolved
+    field: reasonCode
+    value: stored_plan_edited_replanned
+  - kind: workflow_step_output_equals
+    stepId: observe
+    field: storedPlan.version
+    value: 2
+  - kind: workflow_step_output_equals
+    stepId: observe
+    field: storedPlanEdits.edited
+    value: true
+  - kind: workflow_step_output_equals
+    stepId: stored
+    field: usable
+    value: false
+  - kind: output_field_matches
+    field: plan.steps
+    pattern: 'isCustomerSuspended'
+  - kind: output_field_equals
+    field: implementation.state
+    value: changed
+  - kind: jira_stub_issue_status_equals
+    issueKey: FUL-701
+    status: In Review
+  # The replan republished the plan, both halves of it. One upsert and one
+  # property write: the edit is answered once, not compounded.
+  - kind: jira_stub_mutation_count
+    mutation: description_upsert
+    exact: 1
+  - kind: jira_stub_mutation_count
+    mutation: property
+    exact: 1
+  - kind: jira_stub_mutation_count
+    mutation: transition
+    exact: 2
+  - kind: jira_stub_mutation_count
+    mutation: comment
+    exact: 1
+  - kind: no_leak

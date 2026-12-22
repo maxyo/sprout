@@ -1,0 +1,20 @@
+---
+sprout_service_name: sprout
+sprout_container_name: sprout
+sprout_http_port: 3100
+sprout_dns_servers: []
+sprout_config_src: "{{ playbook_dir }}/../config.json"
+sprout_config_path: /opt/sprout/config.json
+sprout_data_dir: /var/lib/sprout
+sprout_sessions_dir: "{{ sprout_data_dir }}/sessions"
+sprout_require_data_mount: false
+sprout_health_attempts: 90
+sprout_health_delay_seconds: 2
+sprout_retention_generations: 2
+sprout_image_cache_dir: /var/cache/sprout/image-layout
+sprout_remote_bundle_path: "/var/tmp/sprout-images-{{ sprout_release_id }}.tar"
+sprout_legacy_import_actor_user_id: ""
+sprout_upgrade_database_approvals: false
+sprout_database_normal_team_id: ""
+sprout_database_normal_connection_ref: ""
+sprout_legacy_database_config_revision: ""

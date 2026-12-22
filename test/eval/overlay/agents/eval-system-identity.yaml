@@ -1,0 +1,9 @@
+schemaVersion: 2
+name: eval-system-identity
+identity:
+  description: Eval-only agent proving that provider runtimes receive agent identity instructions
+llm:
+  profile: balanced
+runtime:
+  mode: agent
+tools: []

@@ -1,0 +1,36 @@
+[
+  {
+    "question_id": "fixture_preference",
+    "question_type": "single-session-preference",
+    "question": "Which drink should be ordered?",
+    "answer": "tea",
+    "question_date": "2024/01/02 (Tue) 12:00",
+    "haystack_dates": ["2024/01/01 (Mon) 09:30"],
+    "haystack_session_ids": ["answer_fixture_1"],
+    "haystack_sessions": [[
+      {"role": "user", "content": "I prefer tea.", "has_answer": true},
+      {"role": "assistant", "content": "Understood.", "has_answer": false}
+    ]],
+    "answer_session_ids": ["answer_fixture_1"]
+  },
+  {
+    "question_id": "fixture_update",
+    "question_type": "knowledge-update",
+    "question": "Which city do I live in?",
+    "answer": "Limassol",
+    "question_date": "2024/02/03 (Sat) 12:00",
+    "haystack_dates": ["2024/02/01 (Thu) 10:00", "2024/02/02 (Fri) 10:00"],
+    "haystack_session_ids": ["answer_fixture_2", "answer_fixture_3"],
+    "haystack_sessions": [
+      [
+        {"role": "user", "content": "I live in Nicosia.", "has_answer": false},
+        {"role": "assistant", "content": "Understood."}
+      ],
+      [
+        {"role": "user", "content": "I moved to Limassol.", "has_answer": true},
+        {"role": "assistant", "content": "Thanks for the update."}
+      ]
+    ],
+    "answer_session_ids": ["answer_fixture_3"]
+  }
+]

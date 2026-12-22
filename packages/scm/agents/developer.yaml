@@ -1,0 +1,21 @@
+schemaVersion: 2
+name: "@sprout/scm/developer"
+identity:
+  description: Implementation agent — code changes in isolated checkout
+llm:
+  profile: smart
+  reasoningEffort: high
+runtime:
+  mode: agent
+tools:
+  - get_pull_request
+  - get_repository_info
+  - list_subagent_runs
+  - ask_user
+  - ask_user_form
+delegation:
+  delegable: false
+  approval: critical
+  dedupePerParentRun: true
+requiredIntegrations:
+  - gitlab

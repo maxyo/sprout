@@ -1,0 +1,174 @@
+dslVersion: 3
+name: task-analysis-diagram-round
+entrypoint: false
+description: >-
+  One drawing attempt for a task-analysis diagram: the agent of the requested
+  kind draws or repairs it, the renderer checks the syntax and the catalog
+  checker compares it with the task data.
+goal: Return the attempt state with the latest draft, its check and the best attempt so far.
+integrations:
+  knowledge: confluence
+agents:
+  include:
+    - ../../agents
+inputSchema:
+  type: object
+  additionalProperties: false
+  required: [request, accumulator, iteration]
+  properties:
+    request:
+      $ref: sprout://contracts/task-analysis-diagram-request
+    accumulator:
+      $ref: sprout://contracts/task-analysis-diagram-attempt-state
+    iteration:
+      type: integer
+      minimum: 1
+      maximum: 3
+      description: One-based attempt number; 1 is the first draft, higher numbers are repairs.
+outputSchema: sprout://contracts/task-analysis-diagram-attempt-state
+locals:
+  drawer_input:
+    request: ${inputs.request}
+    previous: ${inputs.accumulator.last}
+    attempt: ${inputs.iteration}
+steps:
+  route:
+    report: internal
+    branch:
+      value: ${inputs.request.spec.kind}
+      allowedValues: [context, component, sequence, state, data, flow, rollout]
+      cases:
+        - value: context
+          target:
+            step: draw_context
+        - value: component
+          target:
+            step: draw_component
+        - value: sequence
+          target:
+            step: draw_sequence
+        - value: state
+          target:
+            step: draw_state
+        - value: data
+          target:
+            step: draw_data
+        - value: flow
+          target:
+            step: draw_flow
+        - value: rollout
+          target:
+            step: draw_rollout
+
+  draw_context:
+    agent: diagram-context
+    llm:
+      profile: balanced
+    with: ${locals.drawer_input}
+
+  draw_component:
+    agent: diagram-component
+    llm:
+      profile: balanced
+    with: ${locals.drawer_input}
+
+  draw_sequence:
+    agent: diagram-sequence
+    llm:
+      profile: balanced
+    with: ${locals.drawer_input}
+
+  draw_state:
+    agent: diagram-state
+    llm:
+      profile: balanced
+    with: ${locals.drawer_input}
+
+  draw_data:
+    agent: diagram-data
+    llm:
+      profile: balanced
+    with: ${locals.drawer_input}
+
+  draw_flow:
+    agent: diagram-flow
+    llm:
+      profile: balanced
+    with: ${locals.drawer_input}
+
+  draw_rollout:
+    agent: diagram-rollout
+    llm:
+      profile: balanced
+    with: ${locals.drawer_input}
+
+  drawn:
+    report: internal
+    value: ${requirePresent(steps.draw_context.output ?? steps.draw_component.output ?? steps.draw_sequence.output ?? steps.draw_state.output ?? steps.draw_data.output ?? steps.draw_flow.output ?? steps.draw_rollout.output, "No diagram agent produced a draft.")}
+    outputSchema: sprout://contracts/task-analysis-diagram-draft
+
+  syntax:
+    tool: validate_mermaid_diagrams
+    onFailure: return
+    with:
+      diagrams:
+        - key: ${inputs.request.spec.id}
+          mermaid: ${steps.drawn.output.mermaid}
+
+  verdict:
+    report: internal
+    with:
+      results: ${steps.syntax.output?.results ?? []}
+    code: |
+      const result = inputs.results[0];
+      if (result === undefined) return {ok: null, error: null};
+      return {ok: result.ok, error: result.error === null ? null : result.error.slice(0, 4000)};
+    outputSchema:
+      type: object
+      additionalProperties: false
+      required: [ok, error]
+      properties:
+        ok:
+          anyOf:
+            - type: boolean
+            - type: 'null'
+          description: Renderer verdict; null only when the check step itself failed.
+        error:
+          anyOf:
+            - type: string
+              maxLength: 4000
+            - type: 'null'
+          description: Renderer error for a rejected source, otherwise null.
+
+  check:
+    tool: check_task_analysis_diagram
+    with:
+      request: ${inputs.request}
+      draft: ${steps.drawn.output}
+      syntax: ${steps.verdict.output}
+
+  state:
+    report: internal
+    with:
+      iteration: ${inputs.iteration}
+      best: ${inputs.accumulator.best}
+      current:
+        draft: ${steps.drawn.output}
+        check: ${steps.check.output}
+    code: |
+      const current = inputs.current;
+      const previous = inputs.best;
+      const rank = [current, previous].map((attempt) => attempt === null
+        ? Number.POSITIVE_INFINITY
+        : (attempt.check.ok ? 0 : 10000)
+          + (attempt.check.diagram.status === "rendered" ? 0 : 100)
+          + attempt.check.errors.length);
+      const best = previous !== null && (rank[1] ?? 0) < (rank[0] ?? 0) ? previous : current;
+      return {
+        attempt: inputs.iteration,
+        done: current.check.ok || inputs.iteration >= 3,
+        last: current,
+        best,
+      };
+    outputSchema: sprout://contracts/task-analysis-diagram-attempt-state
+returns: ${steps.state.output}

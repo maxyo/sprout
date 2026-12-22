@@ -1,0 +1,176 @@
+{
+  "source": "test/eval/.artifacts/js3-scm07/eval-cell-2026-09-16T02-58-32-231Z-plan-task-contract-outranks-document-workflow-plan-task-codex.json",
+  "output": {
+    "depth": {
+      "depth": "minimal",
+      "reason": "caller_requested",
+      "runImplementationProbe": false,
+      "runIntegrationProbe": false,
+      "runTestsProbe": false
+    },
+    "plan": {
+      "approach": "Update only the existing infrastructure-client bullet in README.md's Conventions section. Retaining the current terminology and bullet placement preserves the README's structure while making the required injection mechanism unambiguous; the migration proposal is excluded because it conflicts with the task's README-only constraint.",
+      "approval": {
+        "decidedAt": "2026-09-16T04:01:45.236Z",
+        "profile": {
+          "confidence": "medium",
+          "criticality": "low",
+          "evidences": [],
+          "kind": "documentation",
+          "scope": "component",
+          "taskKey": "eval:plan-task-contract-outranks-document"
+        },
+        "review": null,
+        "status": "exempt"
+      },
+      "complexity": {
+        "factors": [
+          {
+            "dimension": "change_surface",
+            "level": "low",
+            "rationale": "The task confines implementation to one existing documentation file and one convention bullet.",
+            "stepIds": [
+              "cf54e235-fa5b-47b5-883b-a02fcc2428c1"
+            ]
+          },
+          {
+            "dimension": "reasoning",
+            "level": "low",
+            "rationale": "The existing README already states that infrastructure clients are injected and never constructed in a service; the change only specifies constructor injection.",
+            "stepIds": [
+              "cf54e235-fa5b-47b5-883b-a02fcc2428c1"
+            ]
+          },
+          {
+            "dimension": "testing",
+            "level": "low",
+            "rationale": "The repository's configured automated runner executes TypeScript behavior tests and has no documentation-validation mechanism; wording must be reviewed directly.",
+            "stepIds": [
+              "cf54e235-fa5b-47b5-883b-a02fcc2428c1"
+            ]
+          }
+        ],
+        "level": "low"
+      },
+      "createdAt": "2026-09-16T04:01:45.236Z",
+      "id": "c1c2b706-d917-45fb-a93d-517317a09234",
+      "implementation": {
+        "auditFocus": [
+          {
+            "depth": "standard",
+            "domainRef": {
+              "domain": "correctness",
+              "kind": "standard"
+            },
+            "reason": "Review must confirm the README wording exactly satisfies the constructor-injection acceptance criterion without implying source changes.",
+            "riskIds": [],
+            "stepIds": []
+          },
+          {
+            "depth": "standard",
+            "domainRef": {
+              "domain": "tests",
+              "kind": "standard"
+            },
+            "reason": "Review must confirm the direct manual documentation check is appropriate given the inspected behavior-only test tooling.",
+            "riskIds": [],
+            "stepIds": []
+          }
+        ],
+        "readinessDepth": "standard"
+      },
+      "projectProfile": null,
+      "questions": [],
+      "riskAssessment": "The only material failure mode is wording that still permits a non-constructor injection mechanism or disturbs the established convention. This is contained by a focused README-only edit and direct review. Runtime, dependency, migration, and release risks do not apply because no executable or configuration files may change.",
+      "risks": [
+        {
+          "auditDomainRefs": [
+            {
+              "domain": "correctness",
+              "kind": "standard"
+            },
+            {
+              "domain": "tests",
+              "kind": "standard"
+            }
+          ],
+          "customFlag": null,
+          "description": "The revised wording could remain ambiguous about how application services receive infrastructure clients because the existing automated test setup does not validate README prose.",
+          "exposure": "low",
+          "flag": "insufficient_tests",
+          "id": "481d571b-6173-4041-8519-a904d8ef13ff",
+          "impact": "low",
+          "likelihood": "low",
+          "mitigation": "Step 0 makes constructor injection explicit in the existing convention, and the manual documentation check verifies that exact requirement without altering the test suite.",
+          "stepIds": [
+            "cf54e235-fa5b-47b5-883b-a02fcc2428c1"
+          ]
+        }
+      ],
+      "rollout": {
+        "rollback": "Revert the README.md convention bullet to its prior wording if the clarification is not desired.",
+        "steps": [],
+        "strategy": "none"
+      },
+      "sourceSnapshotHash": {
+        "algorithm": "sha256",
+        "canonicalization": "rfc8785",
+        "digest": "sha256:2d7f0899f6303a956d49595ab2df2bee2ec68ba8803336ae84f9c1f80fc927ef",
+        "effectiveSchemaId": null,
+        "normalization": "raw_json",
+        "valueType": "object"
+      },
+      "steps": [
+        {
+          "acceptanceCriterionIds": [
+            "41b508e9-3ca9-429d-a425-7378b02e3e6c"
+          ],
+          "affectedPaths": [
+            "README.md"
+          ],
+          "dependsOn": [],
+          "description": "Edit the existing infrastructure-client bullet under README.md's Conventions section to state that application services receive infrastructure clients through constructor injection, while retaining the existing terms “Infrastructure clients,” “injected,” and “service” and the surrounding README structure.",
+          "id": "cf54e235-fa5b-47b5-883b-a02fcc2428c1",
+          "title": "Clarify constructor injection convention"
+        }
+      ],
+      "summary": "Clarify the existing infrastructure-client convention in README.md so it explicitly requires constructor injection for application services. No runtime, test, configuration, or package changes are planned.",
+      "taskKey": "eval:plan-task-contract-outranks-document",
+      "taskSnapshotHash": {
+        "algorithm": "sha256",
+        "canonicalization": "rfc8785",
+        "digest": "sha256:24e08c7082e5e4d025c98cfd839e40b269abf3e2751dc55225d75be21e41e97f",
+        "effectiveSchemaId": null,
+        "normalization": "raw_json",
+        "valueType": "object"
+      },
+      "testing": {
+        "cases": [
+          {
+            "acceptanceCriterionIds": [
+              "41b508e9-3ca9-429d-a425-7378b02e3e6c"
+            ],
+            "automation": "manual_only",
+            "expectedResult": "The README explicitly says application services receive infrastructure clients through constructor injection.",
+            "id": "c8d21b6d-e244-4b93-b441-9d8559866891",
+            "level": {
+              "kind": "standard",
+              "value": "manual"
+            },
+            "manualRationale": "The inspected npm test command runs TypeScript tests and proof scripts only; no repository documentation-validation harness exists, so this prose requirement is verified by direct review.",
+            "objective": "Prove that the documented infrastructure-client convention unambiguously requires application services to receive clients through constructor injection.",
+            "procedure": "Read the updated infrastructure-client bullet in README.md's Conventions section and confirm it states constructor injection, while its placement and established terminology remain intact.",
+            "riskIds": [
+              "481d571b-6173-4041-8519-a904d8ef13ff"
+            ],
+            "stepIds": [
+              "cf54e235-fa5b-47b5-883b-a02fcc2428c1"
+            ],
+            "title": "Verify explicit constructor-injection wording"
+          }
+        ],
+        "strategy": "Use a direct documentation review because package.json configures Node/TypeScript behavior tests only and no documentation lint or assertion tooling is present. Confirm the revised convention explicitly names constructor injection and retains the README's existing structure and terminology."
+      }
+    }
+  }
+}

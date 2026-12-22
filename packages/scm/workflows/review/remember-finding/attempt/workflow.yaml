@@ -1,0 +1,50 @@
+dslVersion: 3
+name: remember-review-finding-attempt
+entrypoint: false
+description: Records one grounded review finding or one verified discussion resolution without resetting its history.
+goal: Preserve the stable finding identity and first sighting without counting repeated observations of the last head.
+inputSchema: sprout://contracts/scm-review-finding-memory-input
+outputSchema: sprout://contracts/scm-review-finding-memory-attempt
+steps:
+  recall:
+    tool: memory_recall
+    onFailure: return
+    with:
+      query: ${inputs.change.repository}
+      entities: [ ReviewFinding ]
+      filter:
+        provider: ${inputs.change.provider}
+        repository: ${inputs.change.repository}
+        fingerprint: ${inputs.fingerprint}
+      limit: 1
+      includeRelations: false
+
+  previous:
+    report: internal
+    value: >-
+      ${(steps.recall.output?.hits ?? []).find(hit => hit.entity === "ReviewFinding" && workflowEqual(hit.data.provider ?? "", inputs.change.provider) && workflowEqual(hit.data.repository ?? "", inputs.change.repository) && workflowEqual(hit.data.fingerprint ?? "", inputs.fingerprint))?.data ?? null}
+    outputSchema: sprout://contracts/scm-review-finding-memory-previous
+
+  remember:
+    tool: memory_remember
+    onFailure: return
+    when: >-
+      ${((((steps.recall.output != null) && ((steps.recall.output?.omitted?.hits ?? 0) === 0)) && ((steps.previous.output == null) || (string((steps.previous.output.lastSeenAt ?? "")) <= inputs.reviewedAt))) && ((inputs.disposition === "raised") || ((((steps.previous.output != null) && workflowEqual((steps.previous.output.changeNumber ?? 0), inputs.change.changeNumber)) && workflowEqual((steps.previous.output.headSha ?? ""), inputs.previousHeadSha)) && ((steps.previous.output.disposition ?? "") === "raised"))))}
+    with:
+      preconditions: >-
+        ${((steps.previous.output == null) ? [({"ref": "finding", "expected": null})] : requireMaxSize(requireNonEmpty((steps.recall.output?.hits ?? []).filter((hit) => (((((hit.entity === "ReviewFinding") && workflowEqual((hit.data.provider ?? ""), inputs.change.provider)) && workflowEqual((hit.data.repository ?? ""), inputs.change.repository)) && workflowEqual((hit.data.fingerprint ?? ""), inputs.fingerprint)))).map((hit) => (({"ref": "finding", "expected": ({"id": hit.id, "version": hit.version})})))), 1))}
+      candidates:
+        - ref: finding
+          entity: ReviewFinding
+          data: >-
+            ${mergeShallow(mergeShallow(mergeShallow((steps.previous.output ?? ({})), ({"provider": inputs.change.provider, "repository": inputs.change.repository, "changeNumber": inputs.change.changeNumber, "fingerprint": inputs.fingerprint, "headSha": inputs.headSha, "disposition": inputs.disposition, "firstSeenAt": (steps.previous.output?.firstSeenAt ?? inputs.reviewedAt), "lastSeenAt": inputs.reviewedAt, "occurrences": ((steps.previous.output == null) ? 1 : (double((steps.previous.output.occurrences ?? 1)) + (((inputs.disposition === "raised") && (!workflowEqual((steps.previous.output.headSha ?? ""), inputs.headSha) || ((steps.previous.output.disposition ?? "") !== "raised"))) ? 1 : 0)))})), ((inputs.finding == null) ? ({}) : ({"domain": (inputs.finding?.domainRef.name ?? ""), "severity": (inputs.finding?.severity ?? ""), "title": (inputs.finding?.title ?? ""), "summary": (inputs.finding?.description ?? "")}))), (((inputs.finding?.path ?? null) == null) ? ({}) : ({"path": (inputs.finding?.path ?? "")})))}
+      intent:
+        trustTier: observed
+        volatility: stable
+        observedAt: ${inputs.reviewedAt}
+returns:
+  remembered: "${(size((steps.remember.output?.entries ?? [])) === 1)}"
+  entryId: "${steps.remember.output?.entries[0]?.id ?? null}"
+  conflict: "${((steps.remember.output?.conflict ?? null) != null)}"
+  reason: >-
+    ${(((steps.remember.output?.conflict ?? null) != null) ? "conflict" : ((size((steps.remember.output?.entries ?? [])) === 1) ? "saved" : ((((steps.recall.output == null) || ((steps.recall.output?.omitted?.hits ?? 0) > 0)) || ((steps.remember.execution?.state ?? "") === "not_applied")) ? "unavailable" : (((steps.previous.output != null) && (string((steps.previous.output.lastSeenAt ?? "")) > inputs.reviewedAt)) ? "stale" : "not_applicable"))))}

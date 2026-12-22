@@ -1,0 +1,40 @@
+id: continuation-state-api
+description: Direct mode persists redacted immutable OpenAI Responses continuation state
+matrix:
+  agents: [eval-direct]
+  providers: [codex]
+vars:
+  widgetId: "{{unique}}"
+steps:
+  - prompt: 'Use eval_fetch_widget exactly once with widgetId="{{widgetId}}". Do not repeat its secret. Return exactly "DIRECT_CONTINUATION_OUTPUT::{{widgetId}}::[REDACTED]".'
+    checks:
+      - {kind: envelope_success}
+      - {kind: result_contains, value: "DIRECT_CONTINUATION_OUTPUT::{{widgetId}}::[REDACTED]"}
+      - {kind: result_not_contains, value: "widget-secret::{{widgetId}}"}
+      - {kind: tool_called, tool: eval_fetch_widget, argsMatch: {widgetId: "{{widgetId}}"}, status: success, minTimes: 1, maxTimes: 1}
+      - {kind: no_leak}
+      - kind: continuation_state
+        stateKind: openai_responses_input
+        minItems: 3
+        itemKindsInclude: [user, assistant, function]
+        stateJsonContains:
+          - "{{widgetId}}"
+          - "[REDACTED]"
+          - "DIRECT_CONTINUATION_OUTPUT::{{widgetId}}::[REDACTED]"
+          - "eval_fetch_widget"
+  - prompt: 'Which widgetId did we just look at? Answer from our conversation without calling any tools.'
+    checks:
+      - {kind: envelope_success}
+      - {kind: tool_not_called, tool: eval_fetch_widget}
+      - {kind: result_contains, value: "{{widgetId}}"}
+      - {kind: result_not_contains, value: "widget-secret::{{widgetId}}"}
+      - {kind: no_leak}
+      - kind: continuation_state
+        stateKind: openai_responses_input
+        minItems: 5
+        itemKindsInclude: [user, assistant, function]
+        stateJsonContains:
+          - "{{widgetId}}"
+          - "[REDACTED]"
+          - "DIRECT_CONTINUATION_OUTPUT::{{widgetId}}::[REDACTED]"
+          - "Which widgetId did we just look at?"

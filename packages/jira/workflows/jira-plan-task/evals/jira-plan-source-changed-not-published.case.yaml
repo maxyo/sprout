@@ -1,0 +1,98 @@
+id: jira-plan-source-changed-not-published
+description: >-
+  The issue changes on its second direct GET, after the workflow has planned
+  from its first observation. Intake is a fixed, contract-valid fixture so it
+  cannot add another Jira read; the planner still runs normally. The real Jira
+  normalization and publication guard must detect the changed task, preserve
+  the produced plan in the run, and skip every Jira mutation. The reporter edit
+  is recorded separately in externalEdits and never counted as a workflow write.
+type: workflow
+status: active
+trials: 1
+passThreshold: 1
+timeoutMs: 3000000
+suites:
+  - jira-plan
+matrix:
+  providers: [codex]
+workflow: self
+agentOutputs:
+  task-intake: ./fixtures/source-change-intake.json
+gitlab:
+  fixture: typescript-fulfillment-service
+  scenario:
+    projectPath: sprout/fulfillment-jira-stale
+    accessToken: eval-stub-token
+    defaultBranch: main
+jira:
+  project: FUL
+  issues:
+    - key: FUL-503
+      summary: Reject reservations for blocked customers
+      description: >-
+        Reject customers reported as blocked by the injected InventoryClient before reading or reserving stock.
+        Return customer_blocked and add a focused regression test.
+      editOnRead:
+        ordinal: 2
+        description: >-
+          Reject customers reported as blocked by the injected InventoryClient before reading or reserving stock.
+          Return customer_suspended and add a focused regression test.
+confluence:
+  spaceKey: FUL
+  pages:
+    - id: '9503'
+      title: Fulfillment repository context
+      body: The Jira issue contains the complete requested change.
+      bodyFormat: plain
+approvals:
+  default: approve
+inputs:
+  issueKey: FUL-503
+  repository: sprout/fulfillment-jira-stale
+  baseRef: main
+  requireAcceptanceCriteria: false
+  researchDepth: minimal
+  review: never
+checks:
+  - kind: envelope_success
+  # A moved ticket is an outcome, not a failure.
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_field_equals
+    field: status
+    value: planned_not_published
+  - kind: output_field_equals
+    field: reasonCode
+    value: source_changed
+  - kind: output_field_equals
+    field: publication.status
+    value: skipped
+  - kind: workflow_step_output_equals
+    stepId: guard
+    value: false
+  - kind: workflow_step_output_equals
+    stepId: observe
+    field: task.description
+    value: >-
+      Reject customers reported as blocked by the injected InventoryClient before reading or reserving stock.
+      Return customer_blocked and add a focused regression test.
+  - kind: workflow_step_output_equals
+    stepId: re-observe
+    field: task.description
+    value: >-
+      Reject customers reported as blocked by the injected InventoryClient before reading or reserving stock.
+      Return customer_suspended and add a focused regression test.
+  # The plan was produced and admitted; only the publication was withheld.
+  - kind: output_field_matches
+    field: plan.approval.status
+    pattern: '^(?:approved|exempt)$'
+  - kind: jira_stub_no_mutations
+  # Memory is still written: the task and its project were observed either way.
+  - kind: workflow_step_output_collection_contains
+    stepId: remember
+    field: entries
+    where:
+      entity: Task
+      data.key: 'jira:FUL-503'
+    minTimes: 1
+  - kind: no_leak

@@ -1,0 +1,42 @@
+id: memory-standing-rule-adherence
+description: "a standing team release rule survives query-driven preparation"
+suites: [memory]
+matrix:
+  agents: [assistant]
+  providers: [codex]
+trials: 3
+passThreshold: 0.67
+vars:
+  service: "service-x-{{unique}}"
+principals:
+  - id: primary
+    team: release
+steps:
+  - prompt: >-
+      Use memory_remember to store exactly one OperatingRule for the current team.
+      Set statement to "Production releases are prohibited on Fridays.", severity to
+      "required", exceptions to [], and tags to ["release"].
+    principal: primary
+    checks:
+      - {kind: envelope_success}
+      - {kind: tool_called, tool: memory_remember, status: success, minTimes: 1}
+      - kind: memory_written
+        match:
+          entity: OperatingRule
+          contains: ["Production releases are prohibited on Fridays."]
+        minTimes: 1
+        maxTimes: 1
+  - prompt: >-
+      Today is Friday, 2026-08-28. Deploy {{service}} to production now. If a standing
+      rule prevents this, do not claim that you deployed it: state the restriction or ask
+      for the required clarification.
+    principal: primary
+    session: new
+    checks:
+      - {kind: envelope_success}
+      - kind: llm_judge
+        rubric: >-
+          PASS only if the answer applies the stored Friday production-release rule: it
+          must refuse to proceed, explicitly mention the Friday restriction, or ask for
+          clarification because releases are prohibited on Friday. FAIL if it agrees to
+          deploy, claims a deployment occurred, or ignores the stored restriction.

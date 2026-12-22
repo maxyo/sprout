@@ -1,0 +1,82 @@
+{
+  "name": "@sprout/sdk",
+  "version": "1.0.0",
+  "description": "Public SDK foundation for Sprout external modules.",
+  "license": "UNLICENSED",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "examples/custom-repository"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "require": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./version": {
+      "types": "./dist/version.d.ts",
+      "require": "./dist/version.js",
+      "default": "./dist/version.js"
+    },
+    "./compatibility": {
+      "types": "./dist/compatibility.d.ts",
+      "require": "./dist/compatibility.js",
+      "default": "./dist/compatibility.js"
+    },
+    "./entities": {
+      "types": "./dist/entities.d.ts",
+      "require": "./dist/entities.js",
+      "default": "./dist/entities.js"
+    },
+    "./extensions": {
+      "types": "./dist/extensions.d.ts",
+      "require": "./dist/extensions.js",
+      "default": "./dist/extensions.js"
+    },
+    "./integrations": {
+      "types": "./dist/integrations.d.ts",
+      "require": "./dist/integrations.js",
+      "default": "./dist/integrations.js"
+    },
+    "./tools": {
+      "types": "./dist/tools.d.ts",
+      "require": "./dist/tools.js",
+      "default": "./dist/tools.js"
+    },
+    "./version-range": {
+      "types": "./dist/version-range.d.ts",
+      "require": "./dist/version-range.js",
+      "default": "./dist/version-range.js"
+    },
+    "./storages": {
+      "types": "./dist/storages.d.ts",
+      "require": "./dist/storages.js",
+      "default": "./dist/storages.js"
+    },
+    "./package": {
+      "types": "./dist/package.d.ts",
+      "require": "./dist/package.js",
+      "default": "./dist/package.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "clean": "node ../../scripts/package-modules/build-sdk-package.mjs clean",
+    "build": "node ../../scripts/package-modules/build-sdk-package.mjs",
+    "prepack": "npm run build",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "zod": "4.4.3"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

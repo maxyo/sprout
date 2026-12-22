@@ -1,0 +1,68 @@
+{
+  "name": "@sprout/database",
+  "version": "2.0.0",
+  "description": "Sprout relational database integration package.",
+  "license": "UNLICENSED",
+  "type": "commonjs",
+  "main": "./dist/main.cjs",
+  "types": "./dist/main.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/main.d.ts",
+      "require": "./dist/main.cjs",
+      "default": "./dist/main.cjs"
+    },
+    "./contracts": {
+      "types": "./dist/contracts/index.d.ts",
+      "require": "./dist/contracts/index.cjs",
+      "default": "./dist/contracts/index.cjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "workflows",
+    "agents"
+  ],
+  "scripts": {
+    "clean": "node ../../scripts/package-modules/build-nest-package.mjs --package . --clean",
+    "typecheck": "tsc -p tsconfig.build.json --noEmit",
+    "build": "node ../../scripts/package-modules/build-nest-package.mjs --package .",
+    "test": "npm run build && TS_NODE_PROJECT=tsconfig.test.json node -r ts-node/register/transpile-only --test --test-concurrency=${TEST_CONCURRENCY:-8} 'test/**/*.test.ts'",
+    "prepack": "npm run build",
+    "pack:check": "npm run build && node ../../scripts/package-modules/build-nest-package.mjs --package . --check && node ../../scripts/package-modules/build-nest-package.mjs --package . --pack-dry-run"
+  },
+  "peerDependencies": {
+    "@nestjs/common": "^11.1.19",
+    "@sap/hana-client": "^2.14.22",
+    "@sprout/sdk": "^1.0.0",
+    "libpg-query": "18.1.5",
+    "mssql": "^9.1.1 || ^10.0.0 || ^11.0.0 || ^12.0.0",
+    "mysql2": "^2.2.5 || ^3.0.1",
+    "oracledb": "^6.3.0",
+    "pg": "^8.5.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "typeorm": "^0.3.28"
+  },
+  "peerDependenciesMeta": {
+    "@sap/hana-client": {
+      "optional": true
+    },
+    "mssql": {
+      "optional": true
+    },
+    "mysql2": {
+      "optional": true
+    },
+    "oracledb": {
+      "optional": true
+    },
+    "pg": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

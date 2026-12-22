@@ -1,0 +1,13 @@
+schemaVersion: 2
+name: eval-cli
+identity:
+  description: Eval-only Docker agent for runtime and continuation verification
+llm:
+  profile: balanced
+runtime:
+  mode: agent
+tools:
+  - eval_fetch_widget
+  - eval_list_widgets
+  - eval_delete_widget
+  - eval_get_invoice

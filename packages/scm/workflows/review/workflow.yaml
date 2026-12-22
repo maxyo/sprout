@@ -1,0 +1,629 @@
+dslVersion: 3
+name: review
+description: Reviews a GitLab merge request and safely applies the approved GitLab actions.
+goal: Deliver a grounded GitLab merge-request review.
+integrations:
+  source: gitlab
+assistantGuide:
+  summary: Review a GitLab merge request.
+  useWhen:
+    - The user wants a GitLab merge request reviewed.
+    - GitLab review publication, discussion resolution, or approval may be needed.
+  doNotUseWhen:
+    - The GitLab connection is unavailable.
+    - The merge request cannot be observed through GitLab.
+  sideEffects:
+    - Creates a review workspace, runs project checks and selects the required independent review by risk.
+    - May publish review comments, resolve discussions, or approve the change after the required approvals.
+  launchConditions:
+    - The input must identify an accessible GitLab merge request.
+agents:
+  include:
+    - ./agents
+inputSchema: sprout://contracts/review-input
+outputSchema: sprout://contracts/review-output
+locals:
+  change_ref:
+    repository: ${inputs.change.repository}
+    pullRequestNumber: ${inputs.change.changeNumber}
+  observed_head_sha: ${steps.observe.output.observation.headSha}
+  final_head_sha: ${steps["final-state"].output.observation.headSha}
+  audit_repository:
+    kind: sprout_storage
+    storageId: ${steps["checkout-ready"].output.storage.id}
+steps:
+  observe:
+    tool: get_pull_request
+    with: ${locals.change_ref}
+
+  checkout-ready:
+    workflow: prepare-scm-workspace
+    with:
+      workspacePlan:
+        name: scm-workspace
+        description: Exact read-only SCM review checkout.
+        type: docker
+        owner: { kind: workflow }
+        path: .
+      source: ${steps.observe.output.checkoutSpec}
+      readOnly: true
+      installDependencies: true
+      meta: { kind: review }
+
+  review-memory:
+    tool: memory_recall
+    onFailure: return
+    with:
+      query: "${truncateUtf8(((inputs.change.repository + \" !\") + string(inputs.change.changeNumber)), 1000, \"…\")}"
+      entities: [ ScmReviewRecord ]
+      filter:
+        provider: ${inputs.change.provider}
+        repository: ${inputs.change.repository}
+        changeNumber: ${inputs.change.changeNumber}
+      limit: 50
+
+  review-context:
+    value: >-
+      ${canonicalSha256(({"change": inputs.change, "source": steps.observe.output.checkoutSpec.repository, "repositoryUrl": steps.observe.output.checkoutSpec.repositoryUrl, "base": steps.observe.output.observation.baseSha, "plan": inputs.plan}))}
+    outputSchema: { type: string }
+
+  review-baseline:
+    report: internal
+    with:
+      hits: ${steps["review-memory"].output?.hits ?? []}
+      change: ${inputs.change}
+      contextHash: ${steps["review-context"].output}
+    code: |
+      const heads = inputs.hits.filter(hit => hit.entity === "ScmReviewRecord" && hit.data.repository === inputs.change.repository
+        && hit.data.changeNumber === inputs.change.changeNumber && hit.data.status === "approved" && hit.data.contextHash === inputs.contextHash)
+        .sort((left, right) => String(left.data.reviewedAt ?? "") < String(right.data.reviewedAt ?? "") ? -1 : String(left.data.reviewedAt ?? "") > String(right.data.reviewedAt ?? "") ? 1 : 0)
+        .map(hit => String(hit.data.headSha ?? "")).filter(sha => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha));
+      const sha = heads.at(-1);
+      return {lastReviewedHeadSha: sha ?? null, source: sha ? "remembered" : "none"};
+    outputSchema: sprout://contracts/scm-review-baseline
+
+  baseline-revision:
+    tool: observe_repository_revision
+    onFailure: return
+    when: "${((inputs.mode === \"delta\") && (steps[\"review-baseline\"].output.lastReviewedHeadSha != null))}"
+    with:
+      repository: ${inputs.change.repository}
+      baseRef: ${steps["review-baseline"].output.lastReviewedHeadSha}
+
+  actual-diff:
+    tool: get_pull_request_diff
+    onFailure: return
+    with: ${locals.change_ref}
+
+  review-route:
+    report: internal
+    with:
+      plan: ${inputs.plan}
+      diff: ${steps["actual-diff"].output ?? null}
+      headSha: ${locals.observed_head_sha}
+      baseSha: ${steps.observe.output.observation.baseSha}
+      checks: ${steps["local-check-report"].output}
+    code: |
+      const facts = inputs.plan.routing;
+      const diff = inputs.diff;
+      const complete = diff !== null && diff.complete && diff.headSha === inputs.headSha && diff.baseSha === inputs.baseSha;
+      const files = diff?.files ?? [];
+      const lines = files.reduce((sum, file) => sum + file.additions + file.deletions, 0);
+      const domains = new Set(inputs.plan.domains === "auto" ? [] : inputs.plan.domains);
+      domains.add("correctness"); domains.add("tests");
+      const reasons = [];
+      if (!facts) reasons.push("unknown_plan_risk");
+      if (inputs.plan.domains !== "auto" && inputs.plan.domains.some(domain => domain !== "correctness" && domain !== "tests")) reasons.push("additional_required_domains");
+      if (facts?.requested === "full" || inputs.plan.executionMode === "full") reasons.push("explicit_full");
+      if (!complete) reasons.push("diff_incomplete_or_stale");
+      if (files.length === 0) reasons.push("empty_diff");
+      if (facts && (facts.risk === "unknown" || facts.complexity === "unknown" || facts.scope === "unknown")) reasons.push("unknown_plan_risk");
+      if (facts && (facts.risk === "high" || facts.complexity === "high")) reasons.push("high_plan_risk");
+      if (facts && ["cross_component", "system"].includes(facts.scope)) reasons.push("broad_plan_scope");
+      if (facts && facts.riskFlags.length > 0) reasons.push("risk_flags");
+      if (files.length > 15 || lines > 500) reasons.push("large_diff");
+      if (files.some(file => file.status === "removed" || file.status === "renamed")) reasons.push("deleted_or_renamed");
+      if (facts && files.some(file => !facts.allowedPaths.some(path => file.filename === path || file.filename.startsWith(path + "/")))) reasons.push("outside_planned_scope");
+      if (facts && files.some(file => facts.protectedPaths.some(path => file.filename === path || file.filename.startsWith(path + "/")))) reasons.push("protected_path");
+      for (const file of files) {
+        const path = file.filename.toLowerCase();
+        if (/(^|[/_.-])(auth|security|permission|secret|credential|crypto|payment|billing)([/_.-]|$)/.test(path)) {
+          domains.add("security"); reasons.push("security_sensitive_path");
+        }
+        if (/(^|\/)(migrations?|deploy|docker|terraform|\.github|\.gitlab)(\/|$)|(^|\/)(dockerfile|\.gitlab-ci\.yml)$/.test(path)) {
+          domains.add("operations"); domains.add("reliability"); reasons.push("runtime_or_migration_path");
+        }
+        if (/(^|\/)(package(-lock)?\.json|yarn\.lock|pnpm-lock\.yaml|go\.mod|cargo\.(toml|lock)|requirements[^/]*\.txt)$/.test(path)) {
+          domains.add("dependencies"); reasons.push("dependency_change");
+        }
+        if (/(^|\/)(contracts?|schemas?|api)(\/|$)/.test(path)) { domains.add("architecture"); reasons.push("public_contract_path"); }
+        if (!/(^|\/)(tests?|docs?)(\/|$)|\.(test|spec)\./.test(path)
+          && file.patch?.split("\n").some(line => /^[+-][^+-]/.test(line) && /authenticate|authorize|permission|credential|transaction|migration|child_process|process\.env|DROP TABLE|ALTER TABLE/.test(line))) {
+          domains.add("security"); domains.add("reliability"); reasons.push("sensitive_behavior_change");
+        }
+      }
+      if (facts?.riskFlags.some(flag => /auth|sensitive|security/.test(flag))) domains.add("security");
+      if (facts?.riskFlags.some(flag => /concurrency|irreversible|production|migration/.test(flag))) { domains.add("reliability"); domains.add("operations"); }
+      if (!complete || !facts) { domains.add("security"); domains.add("reliability"); domains.add("architecture"); domains.add("operations"); }
+      const full = reasons.length > 0;
+      const automated = !full && facts?.risk === "low" && facts.complexity === "low" && facts.scope === "local"
+        && files.length <= 3 && lines <= 80 && (inputs.plan.requiredTestCaseIds ?? []).length === 0;
+      const checks = inputs.checks?.results ?? [];
+      const checksPassed = ["build", "lint", "typecheck", "test"].every(name => checks.filter(check => check.check === name).length === 1)
+        && checks.every(check => check.status === "passed" || check.status === "not_configured")
+        && checks.some(check => check.status === "passed");
+      return {route: full ? "full" : automated && checksPassed ? "automated" : "focused", headSha: inputs.headSha, baseSha: inputs.baseSha,
+        complete, reasons: requireNonEmpty([...new Set(full ? reasons : [automated && checksPassed ? "small_local_low_risk" : automated ? "local_checks_require_independent_review" : "bounded_correctness_and_tests"])]),
+        domains: requireNonEmpty([...domains].sort()), files: files.length, changedLines: lines};
+    outputSchema: sprout://contracts/scm-review-routing-decision
+
+  project-checks:
+    tool: storage_run_project_check
+    when: '${["build", "lint", "typecheck", "test"].some(check => !(inputs.skipLocalChecks ?? []).some(skip => skip.check === check))}'
+    onFailure: return
+    with:
+      storage: ${steps["checkout-ready"].output.storage}
+      path: ${steps["checkout-ready"].output.path}
+      checks: '${requireNonEmpty(["build", "lint", "typecheck", "test"].filter(check => !(inputs.skipLocalChecks ?? []).some(skip => skip.check === check)))}'
+
+  local-check-report:
+    value: >-
+      ${steps["project-checks"].output?.report == null && (inputs.skipLocalChecks ?? []).length === 0 ? null :
+        {schemaVersion: 1, results: requireMaxSize(requireNonEmpty([...(steps["project-checks"].output?.report.results ?? []),
+          ...(inputs.skipLocalChecks ?? []).map(skip => ({check: skip.check, status: "skipped", exitCode: null,
+            durationMs: 0, outputTail: skip.reason, outputTruncated: false}))]), 4)}}
+    outputSchema:
+      anyOf:
+        - $ref: sprout://contracts/scm-local-check-report
+        - type: 'null'
+
+
+  checked-workspace:
+    tool: storage_inspect_workspace
+    onFailure: return
+    after: [ project-checks ]
+    with:
+      storage: ${steps["checkout-ready"].output.storage}
+      path: ${steps["checkout-ready"].output.path}
+      baseBranch: ${steps.observe.output.observation.targetBranch}
+
+  audit:
+    workflow: audit
+    execution: persistedChild
+    when: >-
+      ${steps["review-route"].output.route !== "automated" && ((inputs.mode === "diff") || !workflowEqual((steps["baseline-revision"].output?.observation?.headSha ?? ""), steps.observe.output.observation.headSha))}
+    with:
+      scope:
+        mode: diff
+        range:
+          base:
+            kind: git
+            repository: ${locals.audit_repository}
+            commitSha: >-
+              ${(steps["baseline-revision"].output?.observation?.headSha ?? steps.observe.output.observation.baseSha)}
+          head:
+            kind: git
+            repository: ${locals.audit_repository}
+            commitSha: ${locals.observed_head_sha}
+      plan: '${{...inputs.plan, domains: steps["review-route"].output.route === "focused" ? ["correctness", "tests"] : steps["review-route"].output.domains, executionMode: steps["review-route"].output.route === "focused" ? "focused" : "full"}}'
+      storage: ${steps["checkout-ready"].output.storage}
+      change:
+        title: ${steps.observe.output.observation.title}
+        description: ${steps.observe.output.observation.description}
+        sourceBranch: ${steps.observe.output.observation.sourceBranch}
+        targetBranch: ${steps.observe.output.observation.targetBranch}
+
+  reviewResult:
+    report: internal
+    with:
+      route: ${steps["review-route"].output}
+      audit: ${steps.audit.output ?? null}
+      plan: ${inputs.plan}
+      repository: ${locals.audit_repository}
+      checks: ${steps["local-check-report"].output}
+      workspace: ${steps["checked-workspace"].output?.inspection ?? null}
+      startedAt: ${run.startedAt}
+      target:
+        repository: ${locals.audit_repository}
+        scope:
+          mode: diff
+          range:
+            base: &riskBaseRevision
+              kind: git
+              repository: ${locals.audit_repository}
+              commitSha: ${steps["review-route"].output.baseSha}
+            head: &riskHeadRevision
+              kind: git
+              repository: ${locals.audit_repository}
+              commitSha: ${steps["review-route"].output.headSha}
+        headRevision: *riskHeadRevision
+        baseRevision: *riskBaseRevision
+      taskHash:
+        algorithm: sha256
+        canonicalization: rfc8785
+        digest: ${canonicalSha256(inputs.plan.task ?? inputs.change)}
+        valueType: object
+        normalization: raw_json
+        effectiveSchemaId: null
+      domainsHash:
+        algorithm: sha256
+        canonicalization: rfc8785
+        digest: ${canonicalSha256([])}
+        valueType: array
+        normalization: raw_json
+        effectiveSchemaId: null
+    code: |
+      const route = inputs.route;
+      const checks = inputs.checks?.results ?? [];
+      const expected = ["build", "lint", "typecheck", "test"];
+      const checksComplete = expected.every(name => checks.filter(check => check.check === name).length === 1)
+        && checks.every(check => check.status === "passed" || check.status === "not_configured");
+      const workspaceCurrent = inputs.workspace !== null && inputs.workspace.head === route.headSha
+        && !inputs.workspace.dirty && inputs.workspace.errors.length === 0 && !inputs.workspace.changedPathsTruncated;
+      const verified = checksComplete && workspaceCurrent && (route.route !== "automated" || checks.some(check => check.status === "passed"));
+      if (route.route !== "automated") {
+        if (inputs.audit === null) return null;
+        const review = inputs.audit.review;
+        return {review: {...review,
+          ...(workspaceCurrent ? {} : {status: "blocked", reasonCode: "project_checks_failed", nextAction: "retry_review"}),
+          verification: {route: route.route, independentReview: review.audit.coverageComplete ? "completed" : "failed",
+            headSha: route.headSha, checks: inputs.checks, reasons: [...route.reasons,
+              ...(checksComplete ? [] : ["local_checks_not_passed"]), ...(workspaceCurrent ? [] : ["workspace_unverified"])]}}};
+      }
+      const target = inputs.target;
+      const scope = target.scope;
+      const headRevision = target.headRevision;
+      const taskKey = inputs.plan.task?.key ?? inputs.plan.key ?? "audit:repository";
+      const taskSnapshotHash = inputs.taskHash;
+      return {review: {
+        status: verified ? "approved" : "blocked", reasonCode: verified ? "automated_checks_passed" : "project_checks_failed",
+        nextAction: verified ? "continue" : "retry_review",
+        subject: {taskKey, taskSnapshotHash, scope, selectedDomains: [], domainSelectionHash: inputs.domainsHash},
+        target, reviewedRevision: headRevision,
+        authority: {source: inputs.plan.task ? "planned" : "ad_hoc", task: inputs.plan.task ?? null,
+          taskKey, taskSnapshotHash, plan: {...inputs.plan, domains: route.domains}},
+        audit: {status: "policy_skipped", reasonCode: "automated_policy", subject: target,
+          selectedDomains: [], coverageComplete: verified, domainReports: [], findings: [], evidences: []},
+        testPlanCoverage: {applicability: "not_applicable", requiredCaseIds: [], implementedCaseIds: [],
+          missingImplementationCaseIds: [], caseProofs: []},
+        reviewedAt: inputs.startedAt,
+        verification: {route: "automated", independentReview: "policy_skipped", headSha: route.headSha, checks: inputs.checks,
+          reasons: verified ? route.reasons : [...route.reasons, "checks_or_workspace_unverified"]}
+      }};
+    outputSchema:
+      anyOf:
+        - $ref: sprout://contracts/audit-output
+        - type: 'null'
+
+  publication-plan:
+    report: internal
+    value:
+      publish: >-
+        ${(steps.reviewResult.output?.review?.audit?.findings ?? []).some((finding) => ((finding.disposition !== "refuted")))}
+      request:
+        repository: ${locals.change_ref.repository}
+        pullRequestNumber: ${locals.change_ref.pullRequestNumber}
+        expectedHeadSha: ${locals.observed_head_sha}
+        comments: >-
+          ${((steps.reviewResult.output == null) ? [] : take(steps.reviewResult.output.review.audit.findings.filter((finding) => ((((finding.disposition !== "refuted") && (finding.disposition === "confirmed")) && finding.requiresAction))).concat(take(steps.reviewResult.output.review.audit.findings.filter((finding) => (((finding.disposition !== "refuted") && (!((finding.disposition === "confirmed") && finding.requiresAction))))), inputs.publication.maxAdvisoryComments)), 200).map((finding) => (mergeShallow(({"body": truncateUtf8(((((((finding.disposition === "confirmed") ? upperAscii(finding.severity) : (((upperAscii(finding.severity) + " (") + finding.disposition) + ")")) + ": ") + finding.title) + "\n\n") + finding.description), 8000, "\n\n…(truncated)"), "severity": finding.severity, "findingIdentity": canonicalSha256(({"domain": finding.domainRef, "path": finding.path, "title": lowerAscii(finding.title.trim())})), "category": finding.domainRef.name}), (((finding.path != null) && (finding.line != null)) ? ({"path": finding.path, "line": finding.line}) : ({}))))))}
+    outputSchema: sprout://contracts/scm-publication-plan
+
+  discussion-batches:
+    report: internal
+    with:
+      discussions: ${steps.observe.output.reviewState.unresolvedResolvableDiscussions}
+    code: |
+      const discussions = requireMaxSize(distinctBy(inputs.discussions, discussion => discussion.discussionId), 1000);
+      const batches = discussions.filter((discussion, index) => index % 20 === 0)
+        .map((discussion, batch) => ({start: batch * 20, discussions: discussions.slice(batch * 20, batch * 20 + 20)}));
+      return {batches};
+    outputSchema: sprout://contracts/scm-discussion-batches
+
+  discussion-triage:
+    after: [ checkout-ready ]
+    forEach:
+      items: >-
+        ${((inputs.actions === "apply") ? steps["discussion-batches"].output.batches : [])}
+      key: ${item.start}
+      maxItems: 50
+      maxConcurrency: 3
+      onFailure: fail
+      agent: discussion-assessor
+      mounts: >-
+        ${[mergeShallow(steps["checkout-ready"].output.storage, ({"target": "/workspace", "access": "readOnly"}))]}
+      llm: { profile: smart, reasoningEffort: high }
+      inputSchema: sprout://contracts/discussion-assessment-request
+      with:
+        headSha: ${steps.observe.output.observation.headSha}
+        discussions: ${item.discussions}
+
+  discussion-decisions:
+    report: internal
+    value:
+      decisions: >-
+        ${requireMaxSize(distinctBy(flattenOne(steps["discussion-triage"].output.completed.map((batch) => (batch.output.decisions))).filter((decision) => (memberOf(decision.discussionId, steps.observe.output.reviewState.unresolvedResolvableDiscussionIds))), (decision) => (decision.discussionId)), 1000)}
+    outputSchema: sprout://contracts/discussion-decisions
+
+  assessment:
+    report: internal
+    value:
+      headSha: ${steps.observe.output.observation.headSha}
+      complete: >-
+        ${((size(steps["discussion-triage"].output.missingKeys) === 0) && workflowEqual(size(steps["discussion-decisions"].output.decisions), sumBy(steps["discussion-batches"].output.batches, batch => batch.discussions.length)))}
+      decisions: ${steps["discussion-decisions"].output.decisions}
+    outputSchema: sprout://contracts/discussion-assessment
+
+  publication:
+    tool: post_pull_request_review_comments
+    approval: inherited
+    when: "${((inputs.actions === \"apply\") && (size(steps[\"publication-plan\"].output.request.comments) > 0))}"
+    with: ${steps["publication-plan"].output.request}
+
+  discussion-apply:
+    forEach:
+      items: >-
+        ${(((inputs.actions !== "apply") || (!steps.assessment.output.complete)) ? [] : take(enumerate(steps.assessment.output.decisions).filter((entry) => (((entry.index % 20) === 0))).map((entry) => (({"start": entry.index, "decisions": take(enumerate(steps.assessment.output.decisions).filter((inner) => (((inner.index >= entry.index) && (inner.index < (entry.index + 20))))).map((inner) => (inner.value)), 20)}))), 50))}
+      key: ${item.start}
+      maxItems: 50
+      maxConcurrency: 1
+      onFailure: retainCompleted
+      execution: persistedChild
+      workflow: apply-review-discussion-batch
+      with:
+        repository: ${locals.change_ref.repository}
+        pullRequestNumber: ${locals.change_ref.pullRequestNumber}
+        expectedHeadSha: ${locals.observed_head_sha}
+        decisions: ${item.decisions}
+
+  publication-report:
+    report: internal
+    select:
+      - when: "${(steps.reviewResult.output == null)}"
+        value: "${mergeShallow(steps.publication.report, ({\"reasonCode\": \"review_not_requested\"}))}"
+      - when: "${(!steps[\"publication-plan\"].output.publish)}"
+        value: "${mergeShallow(steps.publication.report, ({\"reasonCode\": \"publication_skipped\"}))}"
+      - when: "${(steps.publication.report.status === \"recovery_required\")}"
+        value: "${mergeShallow(steps.publication.report, ({\"reasonCode\": \"publication_recovery_required\"}))}"
+      - when: "${(steps.publication.report.status === \"applied\")}"
+        value: >-
+          ${mergeShallow(steps.publication.report, ({"status": (steps.publication.outcome.output?.status ?? steps.publication.report.status), "reasonCode": "publication_completed"}))}
+      - value: "${mergeShallow(steps.publication.report, ({\"reasonCode\": (steps.publication.report.errorCode ?? \"publication_not_applied\")}))}"
+    outputSchema: sprout://contracts/review-mutation-report
+
+  resolution-report:
+    report: internal
+    with:
+      reports: ${steps["discussion-apply"].output.completed.map(entry => entry.output.resolution)}
+      missing: ${steps["discussion-apply"].output.missingKeys.length}
+    code: |
+      const reports = inputs.reports;
+      const status = reports.some(report => report.status === "recovery_required") ? "recovery_required"
+        : inputs.missing > 0 || reports.some(report => report.status === "not_applied") ? "not_applied"
+        : reports.some(report => report.status === "applied") ? "applied" : "skipped";
+      const errorCode = reports.map(report => report.errorCode).find(code => code !== null) ?? null;
+      return {status, errorCode, errorMessage: reports.map(report => report.errorMessage).find(message => message !== null) ?? null,
+        actionRefs: reports.flatMap(report => report.actionRefs),
+        reasonCode: inputs.missing > 0 ? "discussion_batch_incomplete" : errorCode ?? "discussion_resolution_completed"};
+    outputSchema: sprout://contracts/review-mutation-report
+
+  replies-report:
+    report: internal
+    with:
+      reports: ${steps["discussion-apply"].output.completed.map(entry => entry.output.replies)}
+      missing: ${steps["discussion-apply"].output.missingKeys.length}
+    code: |
+      const reports = inputs.reports;
+      const status = reports.some(report => report.status === "recovery_required") ? "recovery_required"
+        : inputs.missing > 0 || reports.some(report => report.status === "not_applied") ? "not_applied"
+        : reports.some(report => report.status === "applied") ? "applied" : "skipped";
+      const errorCode = reports.map(report => report.errorCode).find(code => code !== null) ?? null;
+      return {status, errorCode, errorMessage: reports.map(report => report.errorMessage).find(message => message !== null) ?? null,
+        actionRefs: reports.flatMap(report => report.actionRefs),
+        reasonCode: inputs.missing > 0 ? "discussion_batch_incomplete" : errorCode ?? "discussion_reply_completed"};
+    outputSchema: sprout://contracts/review-mutation-report
+
+  review-record:
+    tool: memory_remember
+    when: "${((inputs.actions === \"apply\") && (steps.reviewResult.output != null))}"
+    after: [ publication ]
+    onFailure: return
+    with:
+      candidates:
+        - ref: repository
+          entity: ScmRepository
+          data:
+            provider: ${inputs.change.provider}
+            repository: ${inputs.change.repository}
+            name: ${inputs.change.repository}
+        - ref: review
+          entity: ScmReviewRecord
+          data:
+            provider: ${inputs.change.provider}
+            repository: ${inputs.change.repository}
+            changeNumber: ${inputs.change.changeNumber}
+            changeRef: "${((inputs.change.repository + \"!\") + string(inputs.change.changeNumber))}"
+            headSha: ${locals.observed_head_sha}
+            contextHash: ${steps["review-context"].output}
+            reviewedAt: ${run.startedAt}
+            status: ${steps.reviewResult.output.review.status}
+          relations:
+            - relation: reviewRecordOf
+              direction: out
+              target: { candidateRef: repository }
+      intent:
+        trustTier: observed
+        volatility: stable
+        observedAt: ${run.startedAt}
+
+  remember-findings:
+    after: [ publication ]
+    forEach:
+      items: >-
+        ${((inputs.actions !== "apply") ? [] : take(distinctBy((steps.reviewResult.output?.review?.audit?.findings ?? []).filter((finding) => (((finding.disposition === "confirmed") && finding.requiresAction))).map((finding) => (({"finding": finding, "identity": canonicalSha256(({"domain": finding.domainRef, "path": finding.path, "title": lowerAscii(finding.title.trim())}))}))), (item) => (item.identity)), 144))}
+      key: ${item.identity}
+      maxItems: 144
+      maxConcurrency: 1
+      onFailure: retainCompleted
+      workflow: remember-review-finding
+      execution: persistedChild
+      with:
+        change: ${inputs.change}
+        headSha: ${locals.observed_head_sha}
+        reviewedAt: ${run.startedAt}
+        fingerprint: ${item.identity.substring(7)}
+        disposition: raised
+        finding: ${item.finding}
+        previousHeadSha: null
+
+  final-state:
+    tool: get_pull_request
+    after: [ publication, discussion-apply, review-record, remember-findings ]
+    with: ${locals.change_ref}
+
+  remember-resolutions:
+    forEach:
+      items: >-
+        ${((((inputs.actions !== "apply") || (!steps.assessment.output.complete)) || !workflowEqual(steps["final-state"].output.observation.headSha, steps.assessment.output.headSha)) ? [] : take(distinctBy(flattenOne(steps["final-state"].output.observation.discussions.filter((discussion) => ((((discussion.resolvable && discussion.resolved) && memberOf(discussion.id, steps.observe.output.reviewState.unresolvedResolvableDiscussionIds)) && steps.assessment.output.decisions.some((decision) => (((workflowEqual(decision.discussionId, discussion.id) && (decision.decision === "resolve")) && (size(decision.evidence) > 0))))))).map((discussion) => (distinctBy(flattenOne(discussion.bodies.map((body) => (enumerate(body.split("<!-- sprout-review-finding:")).filter((part) => (((part.index > 0) && contains(part.value, " -->")))).map((part) => (requirePresent(workflowIndex(part.value.split(" -->"), 0), "A finding marker requires its closed body."))).filter((marker) => (matches(marker, "^(?:[0-9a-f]{40}|[0-9a-f]{64}):sha256:[0-9a-f]{64}$")))))), (marker) => (marker)).map((marker) => (({"previousHeadSha": requirePresent(workflowIndex(marker.split(":"), 0), "A finding marker requires its prior head."), "fingerprint": requirePresent(workflowIndex(marker.split(":"), 2), "A finding marker requires its fingerprint.")})))))).filter((item) => ((!(steps.reviewResult.output?.review?.audit?.findings ?? []).some((finding) => (((workflowEqual(canonicalSha256(({"domain": finding.domainRef, "path": finding.path, "title": lowerAscii(finding.title.trim())})), ("sha256:" + item.fingerprint)) && (finding.disposition === "confirmed")) && finding.requiresAction)))))), (item) => (item.fingerprint)), 1000))}
+      key: ${item.fingerprint}
+      maxItems: 1000
+      maxConcurrency: 1
+      onFailure: retainCompleted
+      workflow: remember-review-finding
+      execution: persistedChild
+      with:
+        change: ${inputs.change}
+        headSha: ${locals.final_head_sha}
+        reviewedAt: ${run.startedAt}
+        fingerprint: ${item.fingerprint}
+        disposition: resolved
+        finding: null
+        previousHeadSha: ${item.previousHeadSha}
+
+  approval-plan:
+    report: internal
+    value:
+      approve: >-
+        ${(((((((((((((((steps.reviewResult.output != null) && (steps.reviewResult.output.review.status === "approved")) && memberOf(steps["publication-report"].output.status, ["applied", "already_applied", "skipped"])) && memberOf(steps["resolution-report"].output.status, ["applied", "already_applied", "skipped"])) && memberOf(steps["replies-report"].output.status, ["applied", "already_applied", "skipped"])) && steps.assessment.output.complete) && (size(steps["final-state"].output.reviewState.unresolvedResolvableDiscussionIds) === 0)) && steps["final-state"].output.observation.requiredChecksPresent) && (steps["final-state"].output.observation.checksStatus === "success")) && (!steps["final-state"].output.observation.draft)) && (!steps["final-state"].output.observation.hasConflicts)) && (steps["final-state"].output.observation.state === "opened")) && (!steps["final-state"].output.observation.merged)) && (!memberOf(steps["final-state"].output.observation.detailedMergeStatus, ["checking", "approvals_syncing"]))) && workflowEqual(steps["final-state"].output.observation.headSha, steps.assessment.output.headSha))}
+      reasonCode:
+        select:
+          - when: "${(steps.reviewResult.output == null)}"
+            value: review_not_requested
+          - when: "${(steps.reviewResult.output.review.status !== \"approved\")}"
+            value: review_not_approved
+          - when: "${(steps[\"publication-report\"].output.status === \"recovery_required\")}"
+            value: publication_recovery_required
+          - when: "${(steps[\"publication-report\"].output.reasonCode === \"stale_head\")}"
+            value: head_changed
+          - when: "${(steps[\"publication-report\"].output.status === \"not_applied\")}"
+            value: publication_not_applied
+          - when: "${(!steps.assessment.output.complete)}"
+            value: discussion_assessment_incomplete
+          - when: >-
+              ${(size(steps["final-state"].output.reviewState.unresolvedResolvableDiscussionIds) > 0)}
+            value: unresolved_discussions
+          - when: >-
+              ${((!steps["final-state"].output.observation.requiredChecksPresent) || (steps["final-state"].output.observation.checksStatus !== "success"))}
+            value: checks_not_successful
+          - when: ${steps["final-state"].output.observation.draft}
+            value: draft
+          - when: ${steps["final-state"].output.observation.hasConflicts}
+            value: conflicts
+          - when: >-
+              ${((steps["final-state"].output.observation.state !== "opened") || steps["final-state"].output.observation.merged)}
+            value: change_not_open
+          - when: >-
+              ${!workflowEqual(steps["final-state"].output.observation.headSha, steps.assessment.output.headSha)}
+            value: head_changed
+          # The Tool refuses with approval_state_not_ready while GitLab is still
+          # recomputing the merge and approval state of the change.
+          - when: >-
+              ${memberOf(steps["final-state"].output.observation.detailedMergeStatus, ["checking", "approvals_syncing"])}
+            value: approval_state_not_ready
+          - value: approval_ready
+      request:
+        mode: reviewed
+        repository: ${locals.change_ref.repository}
+        pullRequestNumber: ${locals.change_ref.pullRequestNumber}
+        expectedHeadSha: ${locals.final_head_sha}
+    outputSchema: sprout://contracts/scm-approval-plan
+
+  approval:
+    tool: approve_merge_request
+    approval: critical
+    when: "${((inputs.actions === \"apply\") && steps[\"approval-plan\"].output.approve)}"
+    onFailure: return
+    with: ${steps["approval-plan"].output.request}
+
+  approval-report:
+    report: internal
+    select:
+      - when: "${(steps.approval.report.status === \"skipped\")}"
+        value: "${mergeShallow(steps.approval.report, ({\"reasonCode\": steps[\"approval-plan\"].output.reasonCode}))}"
+      - when: "${(steps.approval.report.status === \"recovery_required\")}"
+        value: "${mergeShallow(steps.approval.report, ({\"reasonCode\": \"approval_recovery_required\"}))}"
+      - when: "${(steps.approval.report.status === \"applied\")}"
+        value: >-
+          ${mergeShallow(steps.approval.report, ({"status": (steps.approval.outcome.output?.status ?? steps.approval.report.status), "reasonCode": "approval_completed"}))}
+      - value: "${mergeShallow(steps.approval.report, ({\"reasonCode\": (steps.approval.report.errorCode ?? \"approval_not_applied\")}))}"
+    outputSchema: sprout://contracts/review-mutation-report
+
+  outcome:
+    report: internal
+    value:
+      status:
+        select:
+          - when: '${steps["final-state"].output.observation.headSha !== steps.observe.output.observation.headSha}'
+            value: blocked
+          - when: "${(inputs.actions === \"report_only\")}"
+            value: reviewed
+          - when: >-
+              ${((steps.reviewResult.output != null) && memberOf(steps["publication-report"].output.status, ["not_applied", "recovery_required"]))}
+            value: blocked
+          - when: >-
+              ${((memberOf(steps["resolution-report"].output.status, ["not_applied", "recovery_required"]) || memberOf(steps["replies-report"].output.status, ["not_applied", "recovery_required"])) || memberOf(steps["approval-report"].output.status, ["not_applied", "recovery_required"]))}
+            value: partial
+          - value: published
+      reasonCode:
+        select:
+          - when: '${steps["final-state"].output.observation.headSha !== steps.observe.output.observation.headSha}'
+            value: head_changed
+          - when: >-
+              ${((steps.reviewResult.output != null) && (steps["publication-report"].output.status === "recovery_required"))}
+            value: publication_recovery_required
+          - when: >-
+              ${((steps.reviewResult.output != null) && (steps["publication-report"].output.reasonCode === "stale_head"))}
+            value: head_changed
+          - when: >-
+              ${((steps.reviewResult.output != null) && (steps["publication-report"].output.status === "not_applied"))}
+            value: publication_not_applied
+          - when: "${(steps[\"resolution-report\"].output.status === \"recovery_required\")}"
+            value: discussion_resolution_recovery_required
+          - when: "${(steps[\"resolution-report\"].output.reasonCode === \"stale_head\")}"
+            value: head_changed
+          - when: "${(steps[\"resolution-report\"].output.status === \"not_applied\")}"
+            value: discussion_resolution_not_applied
+          - when: "${(steps[\"replies-report\"].output.status === \"recovery_required\")}"
+            value: discussion_reply_recovery_required
+          - when: "${(steps[\"replies-report\"].output.reasonCode === \"stale_head\")}"
+            value: head_changed
+          - when: "${(steps[\"replies-report\"].output.status === \"not_applied\")}"
+            value: discussion_reply_not_applied
+          - when: "${(steps[\"approval-report\"].output.status === \"recovery_required\")}"
+            value: approval_recovery_required
+          - when: "${(steps[\"approval-report\"].output.reasonCode === \"stale_head\")}"
+            value: head_changed
+          - when: "${(steps[\"approval-report\"].output.status === \"not_applied\")}"
+            value: approval_not_applied
+          - when: "${(steps.reviewResult.output != null)}"
+            value: completed
+          - value: discussions_triaged
+      review: >-
+        ${steps.reviewResult.output == null ? null : steps["final-state"].output.observation.headSha === steps.reviewResult.output.review.reviewedRevision.commitSha
+          ? steps.reviewResult.output.review : {...steps.reviewResult.output.review, status: "blocked", reasonCode: "head_changed", nextAction: "rerun_audit"}}
+      publication: ${steps["publication-report"].output}
+      discussionResolution: ${steps["resolution-report"].output}
+      discussionReplies: ${steps["replies-report"].output}
+      approval: ${steps["approval-report"].output}
+    outputSchema: sprout://contracts/review-output
+
+returns: ${steps.outcome.output}

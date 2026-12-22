@@ -1,0 +1,111 @@
+dslVersion: 3
+name: verify-change-ci
+entrypoint: false
+description: Waits for CI of one reviewed head and repairs a confirmed code failure within the admitted plan.
+goal: Report exact-head CI success or a bounded, evidenced repair or blocker.
+integrations: { source: gitlab }
+agents: { include: [ ./agents ] }
+inputSchema: sprout://contracts/scm-ci-cycle-input
+outputSchema: sprout://contracts/scm-ci-cycle-output
+steps:
+  observe:
+    tool: get_pull_request
+    with:
+      repository: ${inputs.change.repository}
+      pullRequestNumber: ${inputs.change.changeNumber}
+  seed:
+    value: >-
+      ${mergeShallow(steps.observe.output, ({"waitDeadlineReached": false}))}
+    outputSchema: sprout://contracts/scm-ci-wait-state
+  wait:
+    repeat:
+      initial: ${steps.seed.output}
+      until: >-
+        ${(((accumulator.waitDeadlineReached || !workflowEqual(accumulator.observation.headSha, inputs.expectedHeadSha)) || (accumulator.observation.state !== "opened")) || memberOf(accumulator.observation.checksStatus, ["success", "failure"]))}
+      maxIterations: 6
+      execution: persistedChild
+      workflow: wait-change-ci-window
+      with:
+        previous: ${accumulator}
+        expectedHeadSha: ${inputs.expectedHeadSha}
+        startedAt: ${run.startedAt}
+  failed:
+    value: >-
+      ${((workflowEqual(steps.wait.output.accumulator.observation.headSha, inputs.expectedHeadSha) && (steps.wait.output.accumulator.observation.state === "opened")) && (steps.wait.output.accumulator.observation.checksStatus === "failure"))}
+    outputSchema: { type: boolean }
+  pipelines:
+    tool: list_pipelines
+    when: ${steps.failed.output}
+    with:
+      repository: ${inputs.change.repository}
+      sha: ${inputs.expectedHeadSha}
+      orderBy: id
+      direction: desc
+      perPage: 1
+  pipeline:
+    tool: get_pipeline
+    when: "${(size((steps.pipelines.output?.pipelines ?? [])) === 1)}"
+    with:
+      repository: ${inputs.change.repository}
+      pipelineId: "${requirePresent(workflowIndex(requirePresent(steps.pipelines.output, \"Pipeline evidence is missing.\").pipelines, 0), \"The pipeline is missing.\").id}"
+  logs:
+    forEach:
+      items: >-
+        ${(workflowEqual((steps.pipeline.output?.headSha ?? ""), inputs.expectedHeadSha) ? take((steps.pipeline.output?.jobs ?? []).filter((job) => ((job.status === "failed"))), 5) : [])}
+      key: ${item.id}
+      maxItems: 5
+      maxConcurrency: 2
+      onFailure: retainCompleted
+      tool: get_job_log
+      with:
+        repository: ${inputs.change.repository}
+        jobId: ${item.id}
+  diagnose:
+    agent: ci-diagnostician
+    when: "${(steps.failed.output && workflowEqual((steps.pipeline.output?.headSha ?? \"\"), inputs.expectedHeadSha))}"
+    llm: { profile: smart }
+    with:
+      expectedHeadSha: ${inputs.expectedHeadSha}
+      task: ${inputs.task}
+      pipeline: ${steps.pipeline.output}
+      logs: ${steps.logs.output}
+  repair:
+    workflow: patch
+    execution: persistedChild
+    onFailure: return
+    when: "${(((((size(steps.logs.output.completed) > 0) && ((steps.pipeline.output?.status ?? \"\") === \"failed\")) && inputs.allowRepair) && ((steps.diagnose.output?.classification ?? \"\") === \"code\")) && ((steps.diagnose.output?.repairInstructions ?? \"\") !== \"\"))}"
+    with:
+      change: ${inputs.change}
+      expectedHeadSha: ${inputs.expectedHeadSha}
+      repairContext:
+        task: ${inputs.task}
+        plan: ${inputs.plan}
+        review: ${inputs.review}
+      authorityMode: exact
+      allowedPaths: "${requireMaxSize(distinctBy(flattenOne(inputs.plan.steps.map((step) => (step.affectedPaths))), (path) => (path)), 500)}"
+      protectedPaths: ${inputs.protectedPaths}
+      instructions: >-
+        ${((((("Fix the CI failure for reviewed head " + inputs.expectedHeadSha) + ". Preserve the task requirements and all existing checks. Evidence: ") + requirePresent(steps.diagnose.output, "Diagnosis is missing.").summary) + "\n") + requirePresent(steps.diagnose.output, "Diagnosis is missing.").repairInstructions)}
+  retry:
+    tool: retry_pipeline
+    approval: inherited
+    onFailure: return
+    when: "${(((((steps.pipeline.output?.status ?? \"\") === \"failed\") && (size(steps.logs.output.completed) > 0)) && inputs.allowInfrastructureRetry) && ((steps.diagnose.output?.classification ?? \"\") === \"infrastructure\"))}"
+    with:
+      repository: ${inputs.change.repository}
+      pipelineId: ${requirePresent(steps.pipeline.output, "Pipeline evidence is missing.").id}
+returns:
+  repairFailure:
+    select:
+      - when: "${(steps.repair.outcome.failure != null)}"
+        value:
+          code: "${truncateUtf8(requirePresent(steps.repair.outcome.failure, \"The repair failure is missing.\").code, 256, \"…\")}"
+          message: >-
+            ${(contains(requirePresent(steps.repair.outcome.failure, "The repair failure is missing.").message, "Selected model is at capacity") ? "Selected model is at capacity. Please try a different model." : truncateUtf8(requirePresent(steps.repair.outcome.failure, "The repair failure is missing.").message, 4000, "\nSee the run report for the full failure."))}
+      - value: null
+  status: >-
+    ${((((workflowEqual(steps.wait.output.accumulator.observation.headSha, inputs.expectedHeadSha) && (steps.wait.output.accumulator.observation.state === "opened")) && steps.wait.output.accumulator.observation.requiredChecksPresent) && (steps.wait.output.accumulator.observation.checksStatus === "success")) ? "passed" : (((steps.repair.output?.status ?? "") === "applied") ? "patched" : ((steps.retry.report.status === "applied") ? "retried" : "blocked")))}
+  summary: >-
+    ${(steps.diagnose.output?.summary ?? (!workflowEqual(steps.wait.output.accumulator.observation.headSha, inputs.expectedHeadSha) ? "The merge-request head changed while waiting for CI; a new review is required." : ((steps.wait.output.accumulator.observation.checksStatus === "success") ? "CI passed for the independently reviewed head." : (steps.wait.output.accumulator.waitDeadlineReached ? "The 30-minute CI waiting deadline expired. Check runner availability and pending manual actions." : "CI is not successful; no confirmed code failure was available for automatic repair. Check pipeline status, cancellation and manual actions."))))}
+  headSha: ${steps.wait.output.accumulator.observation.headSha}
+  patch: "${(steps.repair.output ?? null)}"

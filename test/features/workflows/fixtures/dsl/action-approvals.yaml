@@ -1,0 +1,30 @@
+dslVersion: 3
+name: fixture.action-approvals
+inputSchema: sprout://contracts/fixture-action-approvals-input
+outputSchema: sprout://contracts/fixture-action-approvals-output
+steps:
+  inspectActions:
+    tool: fixture_inspect
+    approval: normal
+    with:
+      subjectId: ${inputs.subjectId}
+  mutateActions:
+    tool: fixture_update_provider
+    when: ${inputs.apply}
+    approval: critical
+    with:
+      subjectId: ${inputs.subjectId}
+      observation: ${steps.inspectActions.output}
+      expectedVersion: ${inputs.expectedVersion}
+  notifyExternal:
+    tool: fixture_notify_external
+    when: ${inputs.apply}
+    after: [mutateActions]
+    approval: critical
+    with:
+      subjectId: ${inputs.subjectId}
+      expectedDigest: ${inputs.expectedDigest}
+returns:
+  inspection: ${steps.inspectActions.output}
+  mutation: ${steps.mutateActions.output}
+  notification: ${steps.notifyExternal.output}

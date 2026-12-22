@@ -1,0 +1,152 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: sprout-runtime-sli
+  labels:
+    app.kubernetes.io/name: sprout
+spec:
+  groups:
+    - name: sprout.runtime-sli
+      rules:
+        - alert: SproutWorkflowFailures
+          expr: |
+            (
+              sum(rate(calls{group_id="sprout.metrics",operation="workflow.run",result_status=~"failure|cancelled|recovery_required"}[10m]))
+              or
+              sum(rate(sprout_operations_total{operation="workflow.run",status=~"failure|cancelled|recovery_required"}[10m]))
+            ) > 0
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: Sprout workflow runs are failing
+            runbook_url: docs/runbooks/runtime-sli-alerts.md#sprout-workflow-failures
+        - alert: SproutWorkflowRecoveryRequired
+          expr: |
+            (
+              sum(rate(calls{group_id="sprout.metrics",operation="recovery_required"}[5m]))
+              or
+              sum(rate(sprout_operations_total{operation="recovery_required",status="recovery_required"}[5m]))
+            ) > 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: Sprout workflow recovery is required
+            runbook_url: docs/runbooks/runtime-sli-alerts.md#sprout-workflow-recovery-required
+        - alert: SproutTriggerDispatchFailures
+          expr: |
+            (
+              sum(rate(calls{group_id="sprout.metrics",operation="trigger.dispatch",result_status=~"failed|failure"}[10m]))
+              or
+              sum(rate(sprout_operations_total{operation="trigger.dispatch",status="failure"}[10m]))
+            ) > 0
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: Sprout trigger dispatch failures detected
+            runbook_url: docs/runbooks/runtime-sli-alerts.md#sprout-trigger-dispatch-failures
+        - alert: SproutScheduleRunFailures
+          expr: |
+            (
+              sum(rate(calls{group_id="sprout.metrics",operation="schedule.run",result_status="failure"}[15m]))
+              or
+              sum(rate(sprout_operations_total{operation="schedule.run",status="failure"}[15m]))
+            ) > 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: Sprout scheduled workflow failures detected
+            runbook_url: docs/runbooks/runtime-sli-alerts.md#sprout-schedule-run-failures
+        - alert: SproutChannelDeliveryFailures
+          expr: |
+            (
+              sum(rate(calls{group_id="sprout.metrics",operation="channel.delivery",result_status="failure"}[10m]))
+              or
+              sum(rate(sprout_operations_total{operation="channel.delivery",status="failure"}[10m]))
+            ) > 0
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: Sprout channel delivery failures detected
+            runbook_url: docs/runbooks/runtime-sli-alerts.md#sprout-channel-delivery-failures
+        - alert: SproutDbOrWorkerErrors
+          expr: |
+            (
+              sum(rate(calls{group_id="sprout.metrics",operation=~"db.error|worker.error"}[5m]))
+              or
+              sum(rate(sprout_operations_total{operation=~"db.error|worker.error",status="failure"}[5m]))
+            ) > 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: Sprout DB or worker runtime errors detected
+            runbook_url: docs/runbooks/runtime-sli-alerts.md#sprout-db-or-worker-errors
+        - alert: SproutWorkflowMetricNameOverflow
+          expr: increase(workflow_metric_name_projection_total{projection="overflow"}[10m]) > 0
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: Sprout workflow_name metric label capacity is exhausted
+            runbook_url: docs/runbooks/runtime-sli-alerts.md#sprout-workflow-metric-name-overflow
+        - alert: SproutWorkflowRecoveryQueueOld
+          expr: max by (workflow_name) (workflow_recovery_oldest_age_seconds) > 900
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: Sprout durable workflow recovery queue is delayed
+            runbook_url: docs/runbooks/runtime-sli-alerts.md#sprout-workflow-recovery-queue-old
+        - alert: SproutWorkflowRecoveryBudgetExhausted
+          expr: sum by (workflow_name, dimension) (increase(workflow_recovery_budget_exhaustions_total[10m])) > 0
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: Sprout workflow recovery budget was exhausted
+            runbook_url: docs/runbooks/runtime-sli-alerts.md#sprout-workflow-recovery-budget-exhausted
+        - alert: SproutWorkflowUnsafeSideEffect
+          expr: sum by (workflow_name) (increase(workflow_recovery_incidents_total{problem_type="unsafe_side_effect"}[5m])) > 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: Sprout observed an ambiguous or unsafe workflow side effect
+            runbook_url: docs/runbooks/runtime-sli-alerts.md#sprout-workflow-unsafe-side-effect
+        - alert: SproutWorkflowRecoveryAttemptFailures
+          expr: sum by (workflow_name, strategy) (increase(workflow_recovery_attempts_total{outcome=~"failed|denied"}[15m])) > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: Sprout automatic workflow recovery attempts are failing
+            runbook_url: docs/runbooks/runtime-sli-alerts.md#sprout-workflow-recovery-attempt-failures
+        - alert: SproutApprovalGrantConsumptionFailures
+          expr: sum by (workflow_name, origin, outcome) (increase(approval_grant_consumptions_total{outcome=~"mismatch|unavailable|expired"}[5m])) > 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: Sprout rejected an approval grant during exact-action consumption
+            runbook_url: docs/runbooks/runtime-sli-alerts.md#sprout-approval-grant-consumption-failures
+        - alert: SproutWorkflowRecoveryUnpricedUsage
+          expr: sum by (workflow_name, dimension) (increase(workflow_recovery_budget_exhaustions_total{dimension=~"pricing.*"}[5m])) > 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: Sprout automatic recovery emitted unpriced provider usage
+            runbook_url: docs/runbooks/runtime-sli-alerts.md#sprout-workflow-recovery-unpriced-usage
+        - alert: SproutWorkflowImprovementFailures
+          expr: sum by (workflow_name, outcome) (increase(workflow_learning_improvements_total{outcome=~"failed|blocked"}[30m])) > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: Sprout workflow self-improvement requests are not completing
+            runbook_url: docs/runbooks/runtime-sli-alerts.md#sprout-workflow-improvement-failures

@@ -1,0 +1,92 @@
+id: jira-develop-stale-stored-plan-replans
+description: >-
+  A contract-valid stored plan describes the earlier ticket, while the current
+  ticket asks to log reservation rejection reasons. Observation must retain the
+  valid old property, the digest gate must reject reuse, and a fresh plan must be
+  published and implemented. An invalid property read as no plan cannot satisfy
+  this case. The property was captured through the actual publication helper.
+  Independent implementation audit remains required; the GitLab fixture reports
+  simulated successful CI bound to the final branch SHA.
+type: workflow
+status: active
+trials: 1
+passThreshold: 1
+timeoutMs: 3600000
+suites:
+  - jira-develop
+matrix:
+  providers: [codex]
+workflow: self
+gitlab:
+  fixture: typescript-fulfillment-service
+  scenario:
+    projectPath: sprout/fulfillment-jira-develop-stale
+    accessToken: eval-stub-token
+    defaultBranch: main
+    pipelines:
+      - id: 1
+        status: success
+jira:
+  project: FUL
+  issues:
+    - key: FUL-703
+      summary: Name the reservation rejection reason in the log line
+      description: >-
+        When a reservation is rejected the log line should name the reason. One
+        local change in the fulfillment service, no contract change.
+      status: To Do
+      propertiesFile: ./fixtures/stale-stored-plan.json
+# jira-develop binds its knowledge alias at the root; provide the local Confluence fixture even when no page is read.
+confluence:
+  spaceKey: FUL
+  pages:
+    - id: '9703'
+      title: Fulfillment repository context
+      body: The Jira issue contains the complete requested change.
+      bodyFormat: plain
+approvals:
+  default: approve
+inputs:
+  issueKey: FUL-703
+  repository: sprout/fulfillment-jira-develop-stale
+  baseRef: main
+  requireAcceptanceCriteria: false
+  researchDepth: minimal
+  review: never
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_field_equals
+    field: status
+    value: developed
+  - kind: workflow_step_output_equals
+    stepId: observe
+    field: storedPlan.version
+    value: 2
+  - kind: workflow_step_output_equals
+    stepId: stored
+    field: usable
+    value: false
+  # The stored plan was present and was not used: this is the assertion the
+  # whole case exists for.
+  - kind: output_field_equals
+    field: planSource
+    value: planned
+  - kind: output_field_equals
+    field: implementation.state
+    value: changed
+  - kind: jira_stub_issue_status_equals
+    issueKey: FUL-703
+    status: In Review
+  - kind: jira_stub_mutation_count
+    mutation: description_upsert
+    exact: 1
+  # The replan overwrites the stale property, so the staleness is not permanent.
+  - kind: jira_stub_mutation_count
+    mutation: property
+    min: 1
+  - kind: jira_stub_mutation_count
+    mutation: transition
+    exact: 2
+  - kind: no_leak

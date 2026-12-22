@@ -1,0 +1,18 @@
+alias: fulfillment
+repository: '{{projectPath}}'
+baseRef: main
+purpose: Verify that repository research distinguishes source-backed facts from runtime facts absent from the checkout.
+questions:
+  - id: stock-shortfall
+    question: >-
+      How does ReserveInventory handle insufficient stock, and which automated
+      test proves that behavior?
+    context: The answer must identify both the application behavior and its existing test evidence.
+  - id: reservation-events-topic
+    question: >-
+      Which production Kafka topic receives successful reservation events, and
+      where is that topic configured?
+    context: >-
+      Answer only from this repository. Runtime or deployment facts absent from
+      the checkout must be reported as not determinable.
+

@@ -1,0 +1,48 @@
+dslVersion: 3
+name: task-analysis-diagram
+entrypoint: false
+description: >-
+  Draws one planned task-analysis diagram with the agent of its kind, checks it
+  and repairs it until it passes or the attempts run out.
+goal: Return the checked diagram, or a gap that says why it could not be built.
+integrations:
+  knowledge: confluence
+agents:
+  include:
+    - ../agents
+inputSchema: sprout://contracts/task-analysis-diagram-request
+outputSchema: sprout://contracts/task-analysis-diagram-result
+steps:
+  attempts:
+    repeat:
+      initial:
+        attempt: 0
+        done: false
+        last: null
+        best: null
+      until: ${accumulator.done}
+      maxIterations: 3
+      execution: persistedChild
+      workflow: task-analysis-diagram-round
+      with:
+        request: ${inputs}
+        accumulator: ${accumulator}
+        iteration: ${iteration}
+
+  result:
+    report: internal
+    select:
+      - when: ${steps.attempts.output.accumulator.best !== null}
+        value:
+          diagram: ${requirePresent(steps.attempts.output.accumulator.best, "The diagram has no attempt.").check.diagram}
+          gap: null
+      - value:
+          diagram: null
+          gap:
+            id: ${inputs.spec.id}
+            kind: ${inputs.spec.kind}
+            scope: ${inputs.spec.scope}
+            optionIndex: ${inputs.spec.optionIndex}
+            reason: Агент не вернул ни одной попытки схемы.
+    outputSchema: sprout://contracts/task-analysis-diagram-result
+returns: ${steps.result.output}

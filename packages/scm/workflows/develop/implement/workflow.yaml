@@ -1,0 +1,188 @@
+dslVersion: 3
+name: implement-change
+entrypoint: false
+description: Implements one approved change in a writable checkout, then commits, pushes and upserts its merge request through the action journal.
+goal: Turn one approved plan into one pushed branch and one merge request, or an exact blocker.
+integrations:
+  source: gitlab
+agents:
+  include:
+    - ../agents
+inputSchema:
+  type: object
+  additionalProperties: false
+  required: [ task, plan, checkout, connectionBindingRef, change, protectedPaths ]
+  properties:
+    task:
+      $ref: sprout://contracts/task
+    plan:
+      $ref: sprout://contracts/technical-plan
+    checkout:
+      $ref: sprout://contracts/scm-development-checkout
+    connectionBindingRef:
+      type: string
+      pattern: '^sha256:[0-9a-f]{64}$'
+    change:
+      $ref: sprout://contracts/scm-development-change-request
+    protectedPaths:
+      type: array
+      maxItems: 64
+      items:
+        type: string
+        minLength: 1
+        maxLength: 1024
+outputSchema: sprout://contracts/scm-implementation-output
+runtimePolicy:
+  limits:
+    parallelSteps: 1
+steps:
+  memory-context:
+    tool: memory_recall
+    onFailure: return
+    with:
+      query: ${inputs.checkout.meta.observation.repositoryPath}
+      entities: [ ScmRepository, CodebaseKnowledge, ProjectRule, ReviewFinding ]
+      filter:
+        provider: gitlab
+        repository: ${inputs.checkout.meta.observation.repositoryPath}
+      limit: 10
+      includeRelations: false
+
+  author:
+    agent: change-author
+    memoryDelivery: >-
+      ${[{text: steps["memory-context"].output?.contextJson ?? "", references: steps["memory-context"].output?.contextReferences ?? []}]}
+    mounts: >-
+      ${[mergeShallow(inputs.checkout.storage, ({"target": "/workspace", "access": "readWrite"}))]}
+    llm:
+      profile: smart
+      reasoningEffort: high
+    with:
+      task: ${inputs.task}
+      plan: ${inputs.plan}
+      change: ${inputs.change}
+      memoryContext: "${(steps[\"memory-context\"].output?.contextJson ?? \"\")}"
+
+  commit-gate:
+    workflow: validate-scm-change
+    with:
+      storage: ${inputs.checkout.storage}
+      path: ${inputs.checkout.path}
+      author: ${steps.author.output}
+      allowedPaths: "${distinctBy(flattenOne(inputs.plan.steps.map((step) => (step.affectedPaths))), (path) => (path))}"
+      protectedPaths: ${inputs.protectedPaths}
+
+  commit:
+    tool: storage_commit_and_push_repository
+    approval: inherited
+    when: ${steps["commit-gate"].output.gate.commit}
+    onFailure: return
+    with:
+      storage: ${inputs.checkout.storage}
+      path: ${inputs.checkout.path}
+      message: ${steps.author.output.commitMessage}
+      connectionBindingRef: ${inputs.connectionBindingRef}
+      branch: ${inputs.checkout.meta.observation.branchName}
+
+  merge-request-plan:
+    report: internal
+    value:
+      upsert: >-
+        ${(((steps.commit.report.status === "applied") && (steps.commit.outcome.output?.pushed ?? false)) && !workflowEqual((steps.commit.outcome.output?.commitSha ?? ""), inputs.checkout.meta.observation.headSha))}
+      request:
+        repository: ${inputs.checkout.meta.observation.repository}
+        title: ${inputs.change.title}
+        description: >-
+          ${("## Summary\n\n" + truncateUtf8([steps.author.output.summary.trim()].concat(((size(steps.author.output.decisions) > 0) ? [["## Decisions"].concat(steps.author.output.decisions.map((decision) => (((("- **" + decision.decision) + "** — ") + decision.rationale)))).join("\n")] : [])).concat(((size(steps.author.output.verificationNotes) > 0) ? [["## Verification limitations"].concat(steps.author.output.verificationNotes.map((note) => (("- " + note)))).join("\n")] : [])).concat([["## Local checks", "Local results are diagnostic; CI must verify the published revision."].concat(steps["commit-gate"].output.checks.results.map((check) => ("- npm run " + check.check + ": " + check.status + " (exit " + string(check.exitCode) + ")" + (check.status === "skipped" ? ": " + check.outputTail : "")))).join("\n")]).concat(((steps.author.output.completion.status === "incomplete") ? [["## Unresolved"].concat(steps.author.output.completion.unresolved.map((item) => (("- " + item)))).join("\n")] : [])).join("\n\n"), 59980, "\n\n_Description truncated._"))}
+        sourceBranch: ${inputs.checkout.meta.observation.branchName}
+        targetBranch: ${inputs.checkout.meta.observation.targetBranch}
+        draft: ${inputs.change.draft}
+        labels: ${inputs.change.labels}
+    outputSchema: sprout://contracts/scm-merge-request-plan
+
+  merge-request:
+    tool: upsert_pull_request
+    approval: inherited
+    when: ${steps["merge-request-plan"].output.upsert}
+    onFailure: return
+    with: ${steps["merge-request-plan"].output.request}
+
+  result:
+    report: internal
+    select:
+      - when: "${(steps[\"commit-gate\"].output.gate.commit === false)}"
+        value:
+          state: blocked
+          revision: &validatedRevision
+            kind: git
+            repository:
+              kind: sprout_storage
+              storageId: ${inputs.checkout.storage.id}
+            commitSha: ${inputs.checkout.meta.observation.headSha}
+          blockers: ${steps["commit-gate"].output.gate.blockers}
+      - when: >-
+          ${(((steps.commit.outcome.execution.state === "recovery_required") && (steps.commit.outcome.execution.actionRef != null)) && (steps.commit.outcome.execution.recovery != null))}
+        value:
+          state: recovery_required
+          revision: *validatedRevision
+          recovery:
+            actionSetId: ${steps.commit.outcome.execution.actionRef.actionSetId}
+            actionId: ${steps.commit.outcome.execution.actionRef.actionId}
+            toolId: ${steps.commit.outcome.execution.actionRef.toolId}
+            requestDigest: ${steps.commit.outcome.execution.actionRef.requestDigest}
+            authoritativeLookup: ${steps.commit.outcome.execution.recovery.authoritativeLookup}
+      - when: >-
+          ${((((steps.commit.outcome.execution.state !== "applied") || (steps.commit.outcome.output == null)) || (!steps.commit.outcome.output.pushed)) || workflowEqual(steps.commit.outcome.output.commitSha, inputs.checkout.meta.observation.headSha))}
+        value:
+          state: blocked
+          revision: *validatedRevision
+          blockers:
+            - reasonCode: push_not_applied
+              detail: The commit was not published as a new branch head.
+              paths: []
+      - when: >-
+          ${(((steps["merge-request"].outcome.execution.state === "recovery_required") && (steps["merge-request"].outcome.execution.actionRef != null)) && (steps["merge-request"].outcome.execution.recovery != null))}
+        value:
+          state: changed
+          change:
+            provider: gitlab
+            repositoryPath: ${inputs.checkout.meta.observation.repositoryPath}
+            sourceBranch: ${inputs.checkout.meta.observation.branchName}
+            targetBranch: ${inputs.checkout.meta.observation.targetBranch}
+            headSha: ${steps.commit.outcome.output.commitSha}
+            baseSha: ${inputs.checkout.meta.observation.baseSha}
+            pullRequestNumber: null
+            webUrl: null
+          summary: ${steps["commit-gate"].output.gate.summary}
+          commitSha: ${steps.commit.outcome.output.commitSha}
+          externalChangeState: recovery_required
+          recovery:
+            actionSetId: ${steps["merge-request"].outcome.execution.actionRef.actionSetId}
+            actionId: ${steps["merge-request"].outcome.execution.actionRef.actionId}
+            toolId: ${steps["merge-request"].outcome.execution.actionRef.toolId}
+            requestDigest: ${steps["merge-request"].outcome.execution.actionRef.requestDigest}
+            authoritativeLookup: ${steps["merge-request"].outcome.execution.recovery.authoritativeLookup}
+      - value:
+          state: changed
+          change:
+            provider: gitlab
+            repositoryPath: ${inputs.checkout.meta.observation.repositoryPath}
+            sourceBranch: ${inputs.checkout.meta.observation.branchName}
+            targetBranch: ${inputs.checkout.meta.observation.targetBranch}
+            headSha: ${steps.commit.outcome.output.commitSha}
+            baseSha: ${inputs.checkout.meta.observation.baseSha}
+            pullRequestNumber: >-
+              ${((steps["merge-request"].report.status === "applied") ? (steps["merge-request"].outcome.output?.pullRequestNumber ?? null) : null)}
+            webUrl: >-
+              ${((steps["merge-request"].report.status === "applied") ? (steps["merge-request"].outcome.output?.webUrl ?? null) : null)}
+          summary: ${steps["commit-gate"].output.gate.summary}
+          commitSha: ${steps.commit.outcome.output.commitSha}
+          externalChangeState: >-
+            ${(((steps["merge-request"].report.status === "applied") && (steps["merge-request"].outcome.output != null)) ? "linked" : "known_not_applied")}
+          recovery: null
+    outputSchema: sprout://contracts/implementation-stage-result
+returns:
+  authorSummary: ${steps.author.output.summary}
+  verificationNotes: ${steps.author.output.verificationNotes}
+  implementation: ${steps.result.output}
+  checks: ${steps["commit-gate"].output.checks}

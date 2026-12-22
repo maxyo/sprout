@@ -1,0 +1,337 @@
+dslVersion: 3
+name: audit
+entrypoint: false
+description: Warms one scout session, forks one auditor for each selected review domain, and returns one evidence-based decision.
+goal: Produce a complete, evidence-based review decision for the observed change.
+agents:
+  include:
+    - ./agents
+inputSchema: sprout://contracts/audit-request
+outputSchema: sprout://contracts/audit-output
+steps:
+  warmup:
+    when: '${!memberOf(inputs.plan.executionMode ?? "full", ["compact", "focused"]) || inputs.plan.domains === "auto"}'
+    agent: review-scout
+    mounts: >-
+      ${[mergeShallow(inputs.storage, ({"target": "/workspace", "access": "readOnly"}))]}
+    llm:
+      profile: smart
+      reasoningEffort: low
+    session:
+      policy: required
+      strategy: fresh
+      bindTo: ${inputs.scope}
+    with:
+      scope: ${inputs.scope}
+      plan: ${inputs.plan}
+      change: ${inputs.change}
+
+  resolved-selection:
+    select:
+      - when: "${(inputs.plan.domains === \"auto\")}"
+        value:
+          domains: >-
+            ${take(sortBy(distinctBy(requirePresent(steps.warmup.output, "Scout is required for full or automatic audit.").domainSelection.map((selection) => (selection.domain)).concat(["correctness"]).concat(((size((inputs.plan?.requiredTestCaseIds ?? [])) > 0) ? ["tests"] : [])), (domain) => (domain)), (domain) => (domain)), 12)}
+          domainDepths: >-
+            ${associateBy(requirePresent(steps.warmup.output, "Scout is required for full or automatic audit.").domainSelection.filter((selection) => ((selection.depth === "deep"))), (selection) => (selection.domain), (selection) => (selection.depth))}
+      - value:
+          domains: >-
+            ${take(sortBy(distinctBy(inputs.plan.domains.concat(((size((inputs.plan?.requiredTestCaseIds ?? [])) > 0) ? ["tests"] : [])), (domain) => (domain)), (domain) => (domain)), 12)}
+          domainDepths: ${inputs.plan.domainDepths}
+    outputSchema: sprout://contracts/audit-resolved-selection
+
+  resolved-input:
+    value:
+      scope: ${inputs.scope}
+      plan: >-
+        ${mergeShallow(mergeShallow(mergeShallow(inputs.plan, steps["resolved-selection"].output), (((!has(inputs.plan.title)) && (inputs.change != null)) ? ({"title": inputs.change.title}) : ({}))), (((!has(inputs.plan.description)) && (inputs.change != null)) ? ({"description": inputs.change.description}) : ({})))}
+    outputSchema: sprout://contracts/audit-input
+
+  audits:
+    forEach:
+      items: >-
+        ${((memberOf(inputs.plan.executionMode ?? "full", ["compact", "focused"]) && inputs.plan.domains !== "auto") ? [] : steps["resolved-input"].output.plan.domains)}
+      key: ${item}
+      maxItems: 12
+      maxConcurrency: 3
+      onFailure: retainCompleted
+      agentKey: ${item}
+      agent: &domainAuditors
+        correctness: correctness-auditor
+        tests: tests-auditor
+        security: security-auditor
+        performance: performance-auditor
+        reliability: reliability-auditor
+        maintainability: maintainability-auditor
+        architecture: architecture-auditor
+        observability: observability-auditor
+        dependencies: dependencies-auditor
+        documentation: documentation-auditor
+        operations: operations-auditor
+        accessibility: accessibility-auditor
+      inputSchema: sprout://contracts/audit-agent-input
+      outputSchema: sprout://contracts/audit-domain-draft
+      mounts: >-
+        ${[mergeShallow(inputs.storage, ({"target": "/workspace", "access": "readOnly"}))]}
+      llm: { profile: smart, reasoningEffort: high }
+      session:
+        policy: required
+        forkOf: warmup
+        bindTo: ${inputs.scope}
+      with:
+        scope: ${steps["resolved-input"].output.scope}
+        plan: ${steps["resolved-input"].output.plan}
+        orientation:
+          summary: ${requirePresent(steps.warmup.output, "Scout is required for full or automatic audit.").summary}
+          observations: >-
+            ${requirePresent(steps.warmup.output, "Scout is required for full or automatic audit.").observations.concat(flattenOne(requirePresent(steps.warmup.output, "Scout is required for full or automatic audit.").domainObservations.filter((context) => (workflowEqual(context.domain, item))).map((context) => (context.observations))))}
+          domainObservations: "${requirePresent(steps.warmup.output, \"Scout is required for full or automatic audit.\").domainObservations.filter((context) => (workflowEqual(context.domain, item)))}"
+          domainSelection: "${requirePresent(steps.warmup.output, \"Scout is required for full or automatic audit.\").domainSelection.filter((selection) => (workflowEqual(selection.domain, item)))}"
+
+  compact-audits:
+    forEach:
+      items: >-
+        ${((((inputs.plan?.executionMode ?? "full") === "compact") && (inputs.plan.domains !== "auto")) ? steps["resolved-input"].output.plan.domains : [])}
+      key: ${item}
+      maxItems: 12
+      maxConcurrency: 3
+      onFailure: retainCompleted
+      agentKey: ${item}
+      agent: *domainAuditors
+      inputSchema: sprout://contracts/audit-agent-input
+      outputSchema: sprout://contracts/audit-domain-draft
+      mounts: >-
+        ${[mergeShallow(inputs.storage, ({"target": "/workspace", "access": "readOnly"}))]}
+      llm: { profile: balanced, reasoningEffort: medium }
+      session: { policy: disabled }
+      with:
+        scope: ${steps["resolved-input"].output.scope}
+        plan: ${steps["resolved-input"].output.plan}
+        orientation:
+          summary: Use the supplied task and plan to inspect the actual diff and relevant tests directly. There is no separate scout; verify evidence in the mounted repository.
+          observations: []
+          domainObservations: []
+          domainSelection: []
+
+  focused-audit:
+    agent: focused-reviewer
+    when: '${inputs.plan.executionMode === "focused"}'
+    mounts: '${[{...inputs.storage, target: "/workspace", access: "readOnly"}]}'
+    llm: { profile: balanced, reasoningEffort: medium }
+    session: { policy: disabled }
+    with:
+      scope: ${steps["resolved-input"].output.scope}
+      plan: ${steps["resolved-input"].output.plan}
+      orientation:
+        summary: Inspect the exact current-head diff and relevant tests. Return separate correctness and tests evidence in one compact independent pass.
+        observations: []
+        domainObservations: []
+        domainSelection: []
+
+  target:
+    report: internal
+    select:
+      - when: "${(steps[\"resolved-input\"].output.scope.mode === \"diff\")}"
+        value:
+          repository: ${steps["resolved-input"].output.scope.range.head.repository}
+          scope: ${steps["resolved-input"].output.scope}
+          headRevision: ${steps["resolved-input"].output.scope.range.head}
+          baseRevision: ${steps["resolved-input"].output.scope.range.base}
+      - value:
+          repository: ${steps["resolved-input"].output.scope.revision.repository}
+          scope: ${steps["resolved-input"].output.scope}
+          headRevision: ${steps["resolved-input"].output.scope.revision}
+          baseRevision: ${steps["resolved-input"].output.scope.revision}
+    outputSchema: sprout://contracts/audit-target
+
+  authority:
+    report: internal
+    assert:
+      - message: The audit plan repository does not match the reviewed repository.
+        items:
+          - >-
+            ${((!memberOf("repository", steps["resolved-input"].output.plan)) || workflowEqual(canonicalSha256(steps["resolved-input"].output.plan.repository), canonicalSha256(steps.target.output.repository)))}
+      - message: The audit plan base revision does not match the reviewed range.
+        items:
+          - >-
+            ${((!memberOf("baseRevision", steps["resolved-input"].output.plan)) || workflowEqual(canonicalSha256(steps["resolved-input"].output.plan.baseRevision), canonicalSha256(steps.target.output.baseRevision)))}
+    select:
+      - when: "${memberOf(\"task\", steps[\"resolved-input\"].output.plan)}"
+        value:
+          source: planned
+          task: ${requirePresent(steps["resolved-input"].output.plan.task, "Planned review requires a task.")}
+          taskKey: ${requirePresent(steps["resolved-input"].output.plan.task, "Planned review requires a task.").key}
+          taskSnapshotHash:
+            algorithm: sha256
+            canonicalization: rfc8785
+            digest: ${canonicalSha256(requirePresent(steps["resolved-input"].output.plan.task, "Planned review requires a task."))}
+            valueType: object
+            normalization: raw_json
+            effectiveSchemaId: null
+          plan: ${steps["resolved-input"].output.plan}
+      - value:
+          source: ad_hoc
+          task: null
+          taskKey: >-
+            ${(memberOf("key", steps["resolved-input"].output.plan) ? requirePresent(steps["resolved-input"].output.plan.key, "Audit key is missing.") : "audit:repository")}
+          taskSnapshotHash:
+            algorithm: sha256
+            canonicalization: rfc8785
+            digest: ${canonicalSha256(steps.target.output.scope)}
+            valueType: object
+            normalization: raw_json
+            effectiveSchemaId: null
+          plan: ${steps["resolved-input"].output.plan}
+    outputSchema: sprout://contracts/review-authority
+
+  domain-results:
+    with:
+      full: ${steps.audits.output.completed}
+      compact: ${steps["compact-audits"].output.completed}
+      focused: ${steps["focused-audit"].output ?? null}
+    code: |
+      const reports = inputs.full.concat(inputs.compact).map(entry => ({key: entry.key, output: entry.output}));
+      if (inputs.focused !== null) {
+        reports.push({key: "correctness", output: inputs.focused.correctness});
+        reports.push({key: "tests", output: inputs.focused.tests});
+      }
+      return requireMaxSize(reports, 12);
+    outputSchema:
+      type: array
+      maxItems: 12
+      items:
+        type: object
+        additionalProperties: false
+        required: [ key, output ]
+        properties:
+          key: { type: string }
+          output: { $ref: 'sprout://contracts/audit-domain-draft' }
+
+  domain-reports:
+    report: internal
+    with:
+      domains: ${steps["resolved-selection"].output.domains}
+      results: ${steps["domain-results"].output}
+      plan: ${steps.authority.output.plan}
+      repository: ${steps.target.output.repository}
+      revision: ${steps.target.output.headRevision}
+      run: ${run}
+    code: |
+      const requiredCaseIds = inputs.plan.requiredTestCaseIds ?? [];
+      const completed = inputs.domains.filter(domain => inputs.results.some(entry => entry.key === domain));
+      const missing = inputs.domains.filter(domain => !inputs.results.some(entry => entry.key === domain));
+      const reports = [...completed, ...missing].map(name => {
+        const domainRef = Object.freeze({kind: "standard", name});
+        const domain = {domainRef, depth: inputs.plan.domainDepths[name] ?? "standard"};
+        const draft = inputs.results.find(entry => entry.key === name)?.output;
+        if (draft === undefined) return {
+          domain, coverageComplete: false, summary: "The domain auditor did not complete.",
+          findings: [], evidences: [], implementedTestCaseProofs: []
+        };
+        const evidenceCount = sumBy(draft.findings, finding => finding.evidence.length)
+          + sumBy(draft.implementedTestCaseProofs, proof => proof.evidence.length);
+        if (evidenceCount > (name === "tests" ? 128 : 32)) return {
+          domain, coverageComplete: false,
+          summary: "The domain exceeded its evidence budget. Narrow the scope and rerun the audit.",
+          findings: [], evidences: [], implementedTestCaseProofs: []
+        };
+        const proofs = name === "tests"
+          ? draft.implementedTestCaseProofs.filter(proof => requiredCaseIds.includes(proof.caseId)) : [];
+        const findings = draft.findings.map((finding, findingIndex) => {
+          const identity = canonicalSha256({domain: domainRef, title: finding.title,
+            description: finding.description, path: finding.path, line: finding.line});
+          return {
+            id: deterministicUuid({domain: name, identity}), identity, domainRef,
+            severity: finding.severity, confidence: finding.confidence, requiresAction: finding.requiresAction,
+            title: finding.title, description: finding.description, disposition: finding.disposition,
+            path: finding.path, line: finding.line,
+            evidenceIds: finding.evidence.map((evidence, evidenceIndex) => deterministicUuid({domain: name, findingIndex, evidenceIndex}))
+          };
+        });
+        const findingEvidence = draft.findings.flatMap((finding, findingIndex) => finding.evidence.map((evidence, evidenceIndex) => {
+          const path = evidence.path ?? finding.path;
+          const line = evidence.path !== null ? evidence.line : finding.line;
+          const source = path !== null ? Object.freeze({kind: "repository", repository: inputs.repository,
+            revision: inputs.revision, path, ...(line === null ? {} : {lineRange: {start: line, end: line}})})
+            : Object.freeze({kind: "workflow_run", runId: inputs.run.id, workflowName: inputs.run.workflowName, resultPath: "/drafts/" + name});
+          return {id: deterministicUuid({domain: name, findingIndex, evidenceIndex}),
+            source, summary: evidence.statement, observedAt: inputs.run.startedAt};
+        }));
+        const proofEvidence = proofs.flatMap((proof, proofIndex) => proof.evidence.map((evidence, evidenceIndex) => ({
+          id: deterministicUuid({domain: name, caseId: proof.caseId, proofIndex, evidenceIndex}),
+          source: Object.freeze({kind: "repository", repository: inputs.repository, revision: inputs.revision,
+            path: evidence.path, lineRange: {start: evidence.line, end: evidence.line}}),
+          summary: evidence.statement, observedAt: inputs.run.startedAt
+        })));
+        return {
+          domain, coverageComplete: draft.coverageComplete, summary: draft.summary, findings,
+          evidences: requireMaxSize([...findingEvidence, ...proofEvidence], 128),
+          implementedTestCaseProofs: proofs.map((proof, proofIndex) => ({caseId: proof.caseId,
+            evidenceIds: requireNonEmpty(proof.evidence.map((evidence, evidenceIndex) => deterministicUuid({domain: name, caseId: proof.caseId, proofIndex, evidenceIndex})))}))
+        };
+      });
+      return {reports: requireNonEmpty(requireMaxSize(reports, 12))};
+    outputSchema: sprout://contracts/audit-domain-report-set
+
+  aggregate:
+    report: internal
+    value:
+      status: >-
+        ${((!steps["domain-reports"].output.reports.every((report) => (report.coverageComplete))) ? "partial" : (steps["domain-reports"].output.reports.some((report) => (report.findings.some((finding) => ((((finding.disposition === "confirmed") && finding.requiresAction) || ((finding.disposition === "uncertain") && (finding.requiresAction || memberOf(finding.severity, ["high", "critical"])))))))) ? "failed" : "passed"))}
+      reasonCode: >-
+        ${((!steps["domain-reports"].output.reports.every((report) => (report.coverageComplete))) ? "coverage_incomplete" : (steps["domain-reports"].output.reports.some((report) => (report.findings.some((finding) => (((finding.disposition === "confirmed") && finding.requiresAction))))) ? "actionable_findings" : (steps["domain-reports"].output.reports.some((report) => (report.findings.some((finding) => (((finding.disposition === "uncertain") && (finding.requiresAction || memberOf(finding.severity, ["high", "critical"]))))))) ? "verification_uncertain" : "all_domains_passed")))}
+      subject: ${steps.target.output}
+      selectedDomains: "${steps[\"domain-reports\"].output.reports.map((report) => (report.domain))}"
+      coverageComplete: "${steps[\"domain-reports\"].output.reports.every((report) => (report.coverageComplete))}"
+      domainReports: ${steps["domain-reports"].output.reports}
+      findings: "${flattenOne(steps[\"domain-reports\"].output.reports.map((report) => (report.findings)))}"
+      evidences: >-
+        ${requireMaxSize(flattenOne(steps["domain-reports"].output.reports.map((report) => (report.evidences))), 512)}
+    outputSchema: sprout://contracts/audit-result
+
+  test-coverage:
+    report: internal
+    value:
+      applicability: >-
+        ${((size((steps.authority.output.plan?.requiredTestCaseIds ?? [])) > 0) ? "planned" : "not_applicable")}
+      requiredCaseIds: >-
+        ${(steps.authority.output.plan?.requiredTestCaseIds ?? [])}
+      implementedCaseIds: >-
+        ${requireMaxSize(sortBy(distinctBy(flattenOne(steps["domain-reports"].output.reports.filter((report) => (((report.domain.domainRef.name === "tests") && (!report.findings.some((finding) => (((finding.disposition === "confirmed") && finding.requiresAction))))))).map((report) => (report.implementedTestCaseProofs))), (proof) => (proof.caseId)).map((proof) => (proof.caseId)), (id) => (id)), 256)}
+      missingImplementationCaseIds: >-
+        ${(steps.authority.output.plan?.requiredTestCaseIds ?? []).filter((id) => ((!memberOf(id, flattenOne(steps["domain-reports"].output.reports.filter((report) => (((report.domain.domainRef.name === "tests") && (!report.findings.some((finding) => (((finding.disposition === "confirmed") && finding.requiresAction))))))).map((report) => (report.implementedTestCaseProofs))).map((proof) => (proof.caseId))))))}
+      caseProofs: >-
+        ${requireMaxSize(sortBy(distinctBy(flattenOne(steps["domain-reports"].output.reports.filter((report) => (((report.domain.domainRef.name === "tests") && (!report.findings.some((finding) => (((finding.disposition === "confirmed") && finding.requiresAction))))))).map((report) => (report.implementedTestCaseProofs))), (proof) => (proof.caseId)), (proof) => (proof.caseId)), 256)}
+    outputSchema: sprout://contracts/audit-test-plan-coverage
+
+  review:
+    report: internal
+    value:
+      status: >-
+        ${(((!steps.aggregate.output.coverageComplete) || (steps.aggregate.output.reasonCode === "verification_uncertain")) ? "blocked" : (((steps.aggregate.output.reasonCode === "actionable_findings") || (size(steps["test-coverage"].output.missingImplementationCaseIds) > 0)) ? "changes_requested" : "approved"))}
+      reasonCode: >-
+        ${((!steps.aggregate.output.coverageComplete) ? "audit_incomplete" : ((steps.aggregate.output.reasonCode === "verification_uncertain") ? "verification_uncertain" : ((steps.aggregate.output.reasonCode === "actionable_findings") ? "actionable_findings" : ((size(steps["test-coverage"].output.missingImplementationCaseIds) > 0) ? "required_test_implementation_missing" : "approved"))))}
+      nextAction: >-
+        ${((!steps.aggregate.output.coverageComplete) ? "rerun_audit" : ((steps.aggregate.output.reasonCode === "verification_uncertain") ? "retry_review" : (((steps.aggregate.output.reasonCode === "actionable_findings") || (size(steps["test-coverage"].output.missingImplementationCaseIds) > 0)) ? "repair" : "continue")))}
+      subject:
+        taskKey: ${steps.authority.output.taskKey}
+        taskSnapshotHash: ${steps.authority.output.taskSnapshotHash}
+        scope: ${steps.target.output.scope}
+        selectedDomains: ${steps.aggregate.output.selectedDomains}
+        domainSelectionHash:
+          algorithm: sha256
+          canonicalization: rfc8785
+          digest: ${canonicalSha256(steps.aggregate.output.selectedDomains)}
+          valueType: array
+          normalization: raw_json
+          effectiveSchemaId: null
+      target: ${steps.target.output}
+      reviewedRevision: ${steps.target.output.headRevision}
+      authority: ${steps.authority.output}
+      audit: ${steps.aggregate.output}
+      testPlanCoverage: ${steps["test-coverage"].output}
+      reviewedAt: ${run.startedAt}
+    outputSchema: sprout://contracts/review-result
+
+returns:
+  review: ${steps.review.output}

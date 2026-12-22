@@ -1,0 +1,12 @@
+schemaVersion: 2
+name: eval-direct-compact
+identity:
+  description: Eval-only direct-mode agent for forced context-compaction verification
+llm:
+  profile: fast
+runtime:
+  mode: direct
+tools:
+  - eval_fetch_widget
+  - eval_list_widgets
+  - eval_get_invoice

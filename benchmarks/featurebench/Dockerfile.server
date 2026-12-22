@@ -1,0 +1,5 @@
+ARG SPROUT_EVAL_IMAGE=sprout:featurebench-server-base
+FROM ${SPROUT_EVAL_IMAGE}
+
+COPY benchmarks/featurebench/workflows/featurebench-plan-and-review/workflow.yaml \
+    /opt/sprout/node_modules/@sprout/scm/workflows/featurebench-plan-and-review/workflow.yaml

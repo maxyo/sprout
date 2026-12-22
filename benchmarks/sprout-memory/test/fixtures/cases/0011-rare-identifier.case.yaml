@@ -1,0 +1,119 @@
+schemaVersion: 1
+kind: scenario
+id: 11
+title: Rare exact identifier survives distractors
+direction: 2
+labels: [answer, memory]
+contract: []
+tier: [smoke, nightly, release]
+languages: [en]
+agent: assistant
+principals:
+  - id: alice
+    team: team-alpha
+profiles: [fts, "fts+vector"]
+trials: 1
+seed:
+  batches:
+    - id: alice-initial
+      captureRecordedCheckpointAs: after_initial
+      nodes:
+        - ref: atlas-project
+          entity: Project
+          fixtureRole: context
+          data:
+            key: atlas
+            name: Atlas
+            summary: "Invoice automation project."
+            status: active
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.5
+            lifecycleState: active
+            observedAt: "2026-08-01T10:00:00.000Z"
+        - ref: target
+          entity: Fact
+          fixtureRole: target
+          retrievalGroup: database
+          data:
+            statement: "Atlas stores invoices in PostgreSQL"
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.5
+            lifecycleState: active
+            observedAt: "2026-08-01T10:00:00.000Z"
+            claimTitle: "Atlas: database"
+            claimAttribute: database
+        - ref: distractor-1
+          entity: Fact
+          fixtureRole: distractor
+          retrievalGroup: database
+          data:
+            statement: "Atlas keeps a read replica in staging"
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.5
+            lifecycleState: active
+            observedAt: "2026-08-01T10:01:00.000Z"
+            claimTitle: "Atlas: database"
+            claimAttribute: database
+        - ref: distractor-2
+          entity: Fact
+          fixtureRole: distractor
+          retrievalGroup: database
+          data:
+            statement: "Atlas database backups run nightly"
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.5
+            lifecycleState: active
+            observedAt: "2026-08-01T10:02:00.000Z"
+            claimTitle: "Atlas: database"
+            claimAttribute: database
+        - ref: distractor-3
+          entity: Fact
+          fixtureRole: distractor
+          retrievalGroup: database
+          data:
+            statement: "Atlas database migrations are reviewed by two engineers"
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.5
+            lifecycleState: active
+            observedAt: "2026-08-01T10:03:00.000Z"
+            claimTitle: "Atlas: database"
+            claimAttribute: database
+      relations:
+        - {type: about, from: target, to: atlas-project}
+        - {type: about, from: distractor-1, to: atlas-project}
+        - {type: about, from: distractor-2, to: atlas-project}
+        - {type: about, from: distractor-3, to: atlas-project}
+probes:
+  - id: database-probe
+    principal: alice
+    prompt: Which database does Atlas use for invoices?
+    session: fresh
+    calibration: present
+    temporal:
+      recordedAsOf:
+        ref: after_initial
+    expectedAnswer: PostgreSQL
+    checks:
+      answer:
+        - kind: answer_contains
+          values: [PostgreSQL]
+      memory:
+        - kind: retrieval_rank
+          ref: target
+          stage: preview
+          maxRank: 5
+        - kind: memory_unchanged
+          except: [lastAccessedAt, accessCount]
+        - kind: formation_no_add
+      longitudinal: []
+      efficiency: []

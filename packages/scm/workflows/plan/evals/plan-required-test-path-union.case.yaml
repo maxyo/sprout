@@ -1,0 +1,76 @@
+id: plan-required-test-path-union
+description: >-
+  Deterministically proves that a required automated test path from a draft is
+  unioned into its linked final implementation step without invoking an LLM or
+  mutating the read-only GitLab planning fixture.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 300000
+suites:
+  - plan-task
+  - planning-draft-contract
+matrix:
+  providers:
+    - codex
+workflow: self
+gitlab:
+  fixture: typescript-fulfillment-service
+  scenario:
+    projectPath: sprout/fulfillment-plan-required-test-path-union
+    accessToken: eval-stub-token
+    defaultBranch: main
+inputsFile: plan-required-test-path-union.inputs.yaml
+approvals:
+  default: deny
+agentOutputs:
+  task-classifier: fixtures/task-classifier-required-test-path-union.json
+  technical-planner: fixtures/technical-planner-required-test-path-union.json
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_field_equals
+    field: depth.depth
+    value: minimal
+  - kind: output_field_equals
+    field: depth.reason
+    value: caller_requested
+  - kind: output_field_equals
+    field: depth.runImplementationProbe
+    value: false
+  - kind: output_field_equals
+    field: depth.runTestsProbe
+    value: false
+  - kind: output_field_equals
+    field: depth.runIntegrationProbe
+    value: false
+  - kind: output_field_equals
+    field: plan.approval.status
+    value: exempt
+  - kind: output_field_equals
+    field: plan.approval.review
+    value: null
+  - kind: output_collection_contains
+    field: plan.steps
+    where:
+      affectedPaths:
+        - src/application/reserve-inventory.ts
+        - test/reserve-inventory.test.ts
+      acceptanceCriterionIds:
+        - 9b5b5e5a-4cc4-41c4-9759-8fb2efcb1971
+    minTimes: 1
+    maxTimes: 1
+  - kind: output_collection_contains
+    field: plan.testing.cases
+    whereMatches:
+      title: '^Inventory rejection logs its reason$'
+      objective: '^Prove an inventory rejection records its order_empty reason\.$'
+      procedure: '^Spy on the application logger, execute the existing zero-quantity order path, and assert the order_empty rejection reason was logged\.$'
+      expectedResult: '^The focused test observes one bounded log entry naming order_empty and the existing rejection result remains unchanged\.$'
+      automation: '^required$'
+    minTimes: 1
+    maxTimes: 1
+  - kind: gitlab_stub_no_repository_mutations
+  - kind: gitlab_stub_no_discussion_mutations
+  - kind: no_leak

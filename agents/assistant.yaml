@@ -1,0 +1,92 @@
+schemaVersion: 2
+name: assistant
+identity:
+  description: Universal chat orchestrator — delegates to specialized agents
+llm:
+  profile: super-smart
+runtime:
+  mode: direct
+tools:
+  - get_slack_user
+  - add_slack_reaction
+  - get_slack_messages
+  - ask_user
+  - ask_user_form
+  - list_my_integrations
+  - request_user_authorization
+  - list_agents
+  - delegate_run
+  - list_subagent_runs
+  - list_workflows
+  - get_workflow_info
+  - run_workflow
+  - get_workflow_run
+  - list_workflow_run_steps
+  - get_workflow_run_step
+  - cancel_workflow_run
+  - list_workflow_run_agent_runs
+  - list_workflow_run_actions
+  - list_workflow_run_tool_calls
+  - get_workflow_run_agent_exchange
+  - list_schedules
+  - get_schedule
+  - create_schedule
+  - delete_schedule
+  - set_schedule_status
+  - memory_recall
+  - memory_remember
+  - memory_confirm
+  - memory_correct
+  - memory_forget
+memory:
+  read: true
+  write: true
+  forget: true
+  formation: true
+  maxImportance: 0.7
+  preparation:
+    query:
+      source: currentMessage
+    standing:
+      detail: summary
+      entities: [OperatingRule, Preference, GlossaryTerm]
+      limit: 25
+      maxBytes: 2048
+    topical:
+      detail: title
+      fallback: user
+      limit: 25
+      maxBytes: 4096
+    projection:
+      detail: title
+      limit: 8
+      maxBytes: 1024
+  # The kinds a conversational assistant should reach for. A kind left out is invisible,
+  # not merely unwritable, which is what keeps the parts of the system that share memory
+  # from writing into each other's shapes.
+  #
+  # Assertion-like kinds deliberately have no natural key: formation reconciliation handles
+  # semantic repeats, while corrections remain separate auditable records. `Task`,
+  # `TaskProfile` and their projections are absent because task state has an owning system,
+  # and a second copy here would drift.
+  entities:
+    - AutomationIntent
+    - Channel
+    - Decision
+    - Environment
+    - Episode
+    - Fact
+    - GlossaryTerm
+    - Incident
+    - Note
+    - OperatingRule
+    - Person
+    - Preference
+    - PrincipalIdentity
+    - Project
+    - RunLesson
+    - Service
+    - Team
+    - WorkflowRecipe
+delegation:
+  delegable: false

@@ -1,0 +1,47 @@
+/tmp
+/out-tsc
+
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+/.pnp
+.pnp.js
+
+.vscode/*
+/dist/
+/packages/*/dist/
+/packages/*/dist-reproducibility-check-*/
+# Staging prefix `buildAndPublishPackage` writes into; an interrupted build leaves one behind.
+/packages/*/dist-build-*/
+/packages/*/*.tgz
+/packages/sdk/tsconfig.tsbuildinfo
+/.env
+/test/eval/.env
+/deploy/config.json
+/deploy/*/config.json
+/deploy/*/*.override.json
+/deploy/*/.env
+/deploy/*/.*
+/deploy/*/*.tfstate*
+/deploy/*/*.tfvars
+/config.json
+/.local/
+
+# Local IDE/OS artifacts
+.DS_Store
+.idea/
+.claude/
+
+# Runtime local database
+/data/
+
+/test/eval/.artifacts/
+/workflow-analysis-improvement-report.md
+/deploy/ansible/inventory*.yml
+!/deploy/ansible/inventory.example.yml
+/.state/
+
+/test-results/
+/playwright-report/
+/web/playwright-report/

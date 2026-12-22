@@ -1,0 +1,41 @@
+dslVersion: 3
+name: fixture.sessions
+inputSchema: sprout://contracts/fixture-sessions-input
+outputSchema: sprout://contracts/fixture-sessions-output
+steps:
+  research:
+    agent: fixture.researcher
+    llm:
+      profile: smart
+    session:
+      policy: prefer
+      strategy: fresh
+      bindTo: ${inputs}
+    with:
+      task: ${inputs.task}
+    outputSchema: sprout://contracts/fixture-research-output
+  review:
+    agent: fixture.reviewer
+    llm:
+      profile: smart
+      reasoningEffort: high
+    session:
+      policy: required
+      strategy: fork
+      from: ${steps.research.sessionRef}
+      bindTo: ${inputs}
+    with:
+      research: ${steps.research.output}
+    outputSchema: sprout://contracts/fixture-review-output
+  summarize:
+    agent: fixture.summarizer
+    llm:
+      profile: fast
+    session:
+      policy: disabled
+    with:
+      review: ${steps.review.output}
+    outputSchema: sprout://contracts/fixture-summary-output
+returns:
+  review: ${steps.review.output}
+  summary: ${steps.summarize.output}

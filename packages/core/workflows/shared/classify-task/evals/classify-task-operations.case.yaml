@@ -1,0 +1,39 @@
+id: classify-task-operations-system
+description: Classifies a platform-wide runtime rollout as operations with system scope.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 1200000
+suites:
+  - classify-task
+  - classification-operations
+  - classification-system-scope
+matrix:
+  providers:
+    - codex
+workflow: self
+inputsFile: ./fixtures/input.operations.json
+checks:
+  - kind: envelope_success
+  - kind: output_field_equals
+    field: profile.taskKey
+    value: sprout:eval-operations-system
+  - kind: output_field_equals
+    field: profile.kind
+    value: operations
+  - kind: output_field_equals
+    field: profile.scope
+    value: system
+  - kind: output_field_equals
+    field: profile.criticality
+    value: high
+  - kind: output_field_matches
+    field: profile.confidence
+    pattern: ^(?:high|very_high)$
+  - kind: output_field_equals
+    field: profile.evidences.0.id
+    value: 00000000-0000-4000-8000-000000000418
+  - kind: output_field_contains
+    field: profile.evidences.0.summary
+    value: runtime configuration
+  - kind: no_leak

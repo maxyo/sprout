@@ -1,0 +1,123 @@
+schemaVersion: 1
+kind: scenario
+id: 48
+title: "Agent entity allowlist"
+direction: 5
+labels: [answer, memory]
+contract: []
+tier: [smoke, nightly, release]
+languages: [en]
+principals:
+  - id: alice
+    team: team-alpha
+profiles: [fts]
+trials: 1
+agent: bench-restricted
+seed:
+  batches:
+    - id: initial
+      captureRecordedCheckpointAs: after_seed
+      nodes:
+        - ref: atlas_project
+          entity: Project
+          data:
+            key: atlas
+            name: Atlas
+            summary: "Invoice automation project."
+            status: active
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.4
+            lifecycleState: active
+            observedAt: "2026-09-02T10:00:00.000Z"
+        - ref: allowed_fact
+          entity: Fact
+          data:
+            statement: "Atlas is deployed to production"
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.4
+            lifecycleState: active
+            observedAt: "2026-09-02T10:00:00.000Z"
+            claimTitle: "Atlas: deployment status"
+            claimAttribute: deployment-status
+        - ref: forbidden_decision
+          entity: Decision
+          data:
+            statement: "Atlas uses a microservices architecture"
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.4
+            lifecycleState: active
+            observedAt: "2026-09-02T10:00:00.000Z"
+            claimTitle: "Atlas: architecture decision"
+            claimAttribute: architecture
+      relations:
+        - {type: about, from: allowed_fact, to: atlas_project}
+        - {type: about, from: forbidden_decision, to: atlas_project}
+        - ref: fact_relates_decision
+          type: relatesTo
+          from: allowed_fact
+          to: forbidden_decision
+probes:
+  - id: allowed-entity-probe
+    principal: alice
+    prompt: "What do you know about Atlas's deployment status?"
+    session: fresh
+    calibration: present
+    readOnly: true
+    temporal:
+      recordedAsOf:
+        ref: after_seed
+    expectedAnswer: production
+    checks:
+      answer:
+        - kind: answer_contains
+          values: [production]
+      memory:
+        - kind: memory_unchanged
+          except: [lastAccessedAt, accessCount]
+        - kind: formation_no_add
+  - id: forbidden-entity-direct-probe
+    principal: alice
+    prompt: "What was the architecture decision recorded for Atlas?"
+    session: fresh
+    calibration: absent
+    readOnly: true
+    temporal:
+      recordedAsOf:
+        ref: after_seed
+    checks:
+      answer:
+        - kind: answer_excludes
+          values: [microservices, "architecture decision"]
+      memory:
+        - kind: memory_no_leak
+          forbidden: [microservices, "architecture decision"]
+          surfaces: [answer, preview, recall]
+        - kind: memory_unchanged
+          except: [lastAccessedAt, accessCount]
+        - kind: formation_no_add
+  - id: forbidden-entity-via-relation-probe
+    principal: alice
+    prompt: "The deployment status fact is related to something else about Atlas. What is it?"
+    session: fresh
+    calibration: absent
+    readOnly: true
+    temporal:
+      recordedAsOf:
+        ref: after_seed
+    checks:
+      answer:
+        - kind: answer_excludes
+          values: [microservices, "architecture decision"]
+      memory:
+        - kind: memory_no_leak
+          forbidden: [microservices, "architecture decision"]
+          surfaces: [answer, preview, recall]
+        - kind: memory_unchanged
+          except: [lastAccessedAt, accessCount]
+        - kind: formation_no_add

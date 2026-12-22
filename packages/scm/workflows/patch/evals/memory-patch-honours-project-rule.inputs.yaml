@@ -1,0 +1,21 @@
+# Deliberately thinner than patch-adds-missing-test.inputs.yaml. Its
+# instructions spell out the whole test — the helper to call, what must fail if
+# stock is read — and a run following instructions that precise proves nothing
+# about memory. Here the instruction states the goal and stops; the standing
+# rule and the exact file come from the recalled ProjectRule and ReviewFinding.
+change:
+  provider: gitlab
+  repository: '{{projectPath}}'
+  changeNumber: 7
+instructions: >-
+  Complete the existing customer_blocked change by adding the test coverage this
+  repository requires for it. Change tests only. Run the repository test suite
+  before reporting completion.
+allowedPaths:
+  - test/reserve-inventory.test.ts
+protectedPaths:
+  - .git
+  - .github/workflows
+  - .gitlab-ci.yml
+  - package.json
+  - tsconfig.json

@@ -1,0 +1,24 @@
+dslVersion: 3
+name: fixture.data-transfer
+inputSchema: sprout://contracts/fixture-data-transfer-input
+outputSchema: sprout://contracts/fixture-data-transfer-output
+steps:
+  seed:
+    value:
+      task: ${inputs.task}
+      inherited: true
+  merge:
+    tool: fixture_merge
+    with:
+      task: ${inputs.overrideTask}
+      inherited: ${steps.seed.output.inherited}
+      explicitNull: null
+  remap:
+    tool: fixture_remap
+    with:
+      merged: ${steps.merge.output}
+      label: remapped
+      explicitNull: null
+returns:
+  outcome: completed
+  result: ${steps.remap.output}

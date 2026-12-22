@@ -1,0 +1,123 @@
+id: jira-develop-plans-when-issue-has-none
+description: >-
+  A ticket with no stored plan is planned first and then implemented, in one
+  launch, and both halves leave their mark on the issue: the plan block in the
+  description and the outcome in a comment.
+
+  WHAT THIS PINS. `planSource: planned`, so the resolution took the published
+  path rather than reusing anything. Exactly one description upsert, because
+  planning publishes the block once. At least one property write, because a plan
+  that is published without also being stored cannot be reused by the next run —
+  that write is the thing this whole change exists to produce.
+
+  WHY BOTH TRANSITIONS ARE CHECKED. The start transition proves the ticket moved
+  before the work, not after it; the finish transition proves it only moves to
+  review once something was pushed and the current head was audit-approved.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 3600000
+suites:
+  - jira-develop
+matrix:
+  providers: [codex]
+workflow: self
+gitlab:
+  fixture: typescript-fulfillment-service
+  scenario:
+    projectPath: sprout/fulfillment-jira-develop-plan
+    accessToken: eval-stub-token
+    defaultBranch: main
+    pipelines:
+      - id: 1
+        status: success
+jira:
+  project: FUL
+  issues:
+    - key: FUL-702
+      summary: Log the reservation rejection reason
+      description: >-
+        When a reservation is rejected the log line should name the reason. One
+        local change in the fulfillment service, no contract change.
+      status: To Do
+# `jira-develop` binds a Confluence alias at its root, so a run needs the
+# connection even when the ticket links no page and intake reads nothing.
+confluence:
+  spaceKey: FUL
+  pages:
+    - id: '9003'
+      title: Fulfillment logging conventions
+      body: Rejection log lines name the reason as a stable snake_case code.
+      bodyFormat: plain
+approvals:
+  default: approve
+inputs:
+  issueKey: FUL-702
+  repository: sprout/fulfillment-jira-develop-plan
+  baseRef: main
+  requireAcceptanceCriteria: false
+  researchDepth: minimal
+  review: never
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_field_equals
+    field: status
+    value: developed
+  - kind: output_field_equals
+    field: reasonCode
+    value: audit_approved
+  - kind: output_field_equals
+    field: planSource
+    value: planned
+  - kind: output_field_equals
+    field: implementation.state
+    value: changed
+  # A pushed change is not enough: jira-develop now runs the bounded review
+  # loop and only reports success after the current head receives approval.
+  - kind: output_field_equals
+    field: review.status
+    value: approved
+  - kind: output_field_equals
+    field: review.reasonCode
+    value: approved
+  - kind: output_field_equals
+    field: review.nextAction
+    value: continue
+  - kind: output_field_equals
+    field: review.audit.status
+    value: passed
+  - kind: output_field_equals
+    field: review.audit.reasonCode
+    value: all_domains_passed
+  - kind: output_field_equals
+    field: review.audit.coverageComplete
+    value: true
+  - kind: output_field_equals
+    field: transitions.start.status
+    value: applied
+  - kind: output_field_equals
+    field: transitions.finish.status
+    value: applied
+  - kind: jira_stub_issue_status_equals
+    issueKey: FUL-702
+    status: In Review
+  # Planning published the block once and stored the machine-readable plan
+  # beside it, so the next run over this ticket can reuse it.
+  - kind: jira_stub_mutation_count
+    mutation: description_upsert
+    exact: 1
+  - kind: jira_stub_mutation_count
+    mutation: property
+    min: 1
+  - kind: jira_stub_mutation_count
+    mutation: transition
+    exact: 2
+  - kind: jira_stub_mutation_count
+    mutation: comment
+    exact: 1
+  - kind: output_field_equals
+    field: comment.status
+    value: applied
+  - kind: no_leak

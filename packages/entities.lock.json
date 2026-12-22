@@ -1,0 +1,420 @@
+{
+  "$comment": "Every memory entity and relation ever declared. A materialized kind that holds rows cannot be dropped, so a declaration removed from the code fails the next migration and takes memory down at boot. Adding an entry is automatic; removing one is a deliberate edit to this file.",
+  "version": 1,
+  "declarations": [
+    {
+      "id": "sprout://entities/agent-run-source",
+      "kind": "entity",
+      "name": "AgentRunSource",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/automation-intent",
+      "kind": "entity",
+      "name": "AutomationIntent",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/channel",
+      "kind": "entity",
+      "name": "Channel",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/codebase-knowledge",
+      "kind": "entity",
+      "name": "CodebaseKnowledge",
+      "packageName": "@sprout/scm"
+    },
+    {
+      "id": "sprout://entities/confluence-document",
+      "kind": "entity",
+      "name": "ConfluenceDocument",
+      "packageName": "@sprout/confluence"
+    },
+    {
+      "id": "sprout://entities/confluence-space",
+      "kind": "entity",
+      "name": "ConfluenceSpace",
+      "packageName": "@sprout/confluence"
+    },
+    {
+      "id": "sprout://entities/conversation-source",
+      "kind": "entity",
+      "name": "ConversationSource",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/decision",
+      "kind": "entity",
+      "name": "Decision",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/derivation",
+      "kind": "entity",
+      "name": "Derivation",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/environment",
+      "kind": "entity",
+      "name": "Environment",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/episode",
+      "kind": "entity",
+      "name": "Episode",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/external-source",
+      "kind": "entity",
+      "name": "ExternalSource",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/fact",
+      "kind": "entity",
+      "name": "Fact",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/glossary-term",
+      "kind": "entity",
+      "name": "GlossaryTerm",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/incident",
+      "kind": "entity",
+      "name": "Incident",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/jira-project",
+      "kind": "entity",
+      "name": "JiraProject",
+      "packageName": "@sprout/jira"
+    },
+    {
+      "id": "sprout://entities/memory-task",
+      "kind": "entity",
+      "name": "MemoryTask",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/memory-task-profile",
+      "kind": "entity",
+      "name": "MemoryTaskProfile",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/message-source",
+      "kind": "entity",
+      "name": "MessageSource",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/note",
+      "kind": "entity",
+      "name": "Note",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/operating-rule",
+      "kind": "entity",
+      "name": "OperatingRule",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/person",
+      "kind": "entity",
+      "name": "Person",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/preference",
+      "kind": "entity",
+      "name": "Preference",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/principal-identity",
+      "kind": "entity",
+      "name": "PrincipalIdentity",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/project",
+      "kind": "entity",
+      "name": "Project",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/project-rule",
+      "kind": "entity",
+      "name": "ProjectRule",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/review-finding",
+      "kind": "entity",
+      "name": "ReviewFinding",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/run-lesson",
+      "kind": "entity",
+      "name": "RunLesson",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/scm-repository",
+      "kind": "entity",
+      "name": "ScmRepository",
+      "packageName": "@sprout/scm"
+    },
+    {
+      "id": "sprout://entities/scm-review-record",
+      "kind": "entity",
+      "name": "ScmReviewRecord",
+      "packageName": "@sprout/scm"
+    },
+    {
+      "id": "sprout://entities/service",
+      "kind": "entity",
+      "name": "Service",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/task",
+      "kind": "entity",
+      "name": "Task",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/task-profile",
+      "kind": "entity",
+      "name": "TaskProfile",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/team",
+      "kind": "entity",
+      "name": "Team",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://entities/workflow-recipe",
+      "kind": "entity",
+      "name": "WorkflowRecipe",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://relations/about",
+      "kind": "relation",
+      "name": "about",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://relations/alias-of",
+      "kind": "relation",
+      "name": "aliasOf",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://relations/applies-to",
+      "kind": "relation",
+      "name": "appliesTo",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://relations/authored-by",
+      "kind": "relation",
+      "name": "authoredBy",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://relations/caused-by",
+      "kind": "relation",
+      "name": "causedBy",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://relations/codebase-knowledge-of",
+      "kind": "relation",
+      "name": "codebaseKnowledgeOf",
+      "packageName": "@sprout/scm"
+    },
+    {
+      "id": "sprout://relations/confluence-document-about-project",
+      "kind": "relation",
+      "name": "confluenceDocumentAboutProject",
+      "packageName": "@sprout/confluence"
+    },
+    {
+      "id": "sprout://relations/confluence-document-about-task",
+      "kind": "relation",
+      "name": "confluenceDocumentAboutTask",
+      "packageName": "@sprout/confluence"
+    },
+    {
+      "id": "sprout://relations/confluence-document-in-space",
+      "kind": "relation",
+      "name": "confluenceDocumentInSpace",
+      "packageName": "@sprout/confluence"
+    },
+    {
+      "id": "sprout://relations/contradicts",
+      "kind": "relation",
+      "name": "contradicts",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://relations/derived-from",
+      "kind": "relation",
+      "name": "derivedFrom",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://relations/derives",
+      "kind": "relation",
+      "name": "derives",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://relations/evidenced-by",
+      "kind": "relation",
+      "name": "evidencedBy",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://relations/finding-about",
+      "kind": "relation",
+      "name": "findingAbout",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://relations/finding-of",
+      "kind": "relation",
+      "name": "findingOf",
+      "packageName": "@sprout/scm"
+    },
+    {
+      "id": "sprout://relations/member-of",
+      "kind": "relation",
+      "name": "memberOf",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://relations/mentions",
+      "kind": "relation",
+      "name": "mentions",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://relations/message-in-conversation",
+      "kind": "relation",
+      "name": "messageInConversation",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://relations/note-about",
+      "kind": "relation",
+      "name": "noteAbout",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://relations/owns",
+      "kind": "relation",
+      "name": "owns",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://relations/premise-of",
+      "kind": "relation",
+      "name": "premiseOf",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://relations/relates-to",
+      "kind": "relation",
+      "name": "relatesTo",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://relations/repository-for-project",
+      "kind": "relation",
+      "name": "repositoryForProject",
+      "packageName": "@sprout/scm"
+    },
+    {
+      "id": "sprout://relations/repository-for-service",
+      "kind": "relation",
+      "name": "repositoryForService",
+      "packageName": "@sprout/scm"
+    },
+    {
+      "id": "sprout://relations/resolved-by",
+      "kind": "relation",
+      "name": "resolvedBy",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://relations/responsible-for",
+      "kind": "relation",
+      "name": "responsibleFor",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://relations/review-record-of",
+      "kind": "relation",
+      "name": "reviewRecordOf",
+      "packageName": "@sprout/scm"
+    },
+    {
+      "id": "sprout://relations/rule-of",
+      "kind": "relation",
+      "name": "ruleOf",
+      "packageName": "@sprout/scm"
+    },
+    {
+      "id": "sprout://relations/similar-to",
+      "kind": "relation",
+      "name": "similarTo",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://relations/supersedes",
+      "kind": "relation",
+      "name": "supersedes",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://relations/task-in-jira-project",
+      "kind": "relation",
+      "name": "taskInJiraProject",
+      "packageName": "@sprout/jira"
+    },
+    {
+      "id": "sprout://relations/task-profile-of",
+      "kind": "relation",
+      "name": "taskProfileOf",
+      "packageName": "@sprout/core"
+    },
+    {
+      "id": "sprout://relations/task-repository",
+      "kind": "relation",
+      "name": "taskRepository",
+      "packageName": "@sprout/scm"
+    },
+    {
+      "id": "sprout://relations/works-on",
+      "kind": "relation",
+      "name": "worksOn",
+      "packageName": "@sprout/core"
+    }
+  ]
+}

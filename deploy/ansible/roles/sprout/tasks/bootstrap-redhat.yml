@@ -1,0 +1,22 @@
+---
+- name: Install Docker repository definition
+  ansible.builtin.get_url:
+    url: https://download.docker.com/linux/rhel/docker-ce.repo
+    dest: /etc/yum.repos.d/docker-ce.repo
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install RedHat-family runtime packages
+  ansible.builtin.dnf:
+    name:
+      - ca-certificates
+      - curl
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - python3
+      - sqlite
+      - tar
+    state: present
+    update_cache: true

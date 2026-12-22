@@ -1,0 +1,47 @@
+id: direct-compaction-tool-state
+description: A forced direct-session compact preserves redacted tool state and completes the goal without replay
+suites: [direct-compaction]
+contextCompaction:
+  remainingTokens: 1800
+  maxOutputTokens: 768
+  modelContextWindows:
+    codex: {gpt-6-luna: 2048}
+    claude: {claude-haiku-5-5: 2048}
+matrix:
+  agents: [eval-direct-compact]
+  providers: [codex]
+vars:
+  goalId: "receipt-{{unique}}"
+  widgetId: "widget-{{unique}}"
+steps:
+  - prompt: |
+      Set active goal {{goalId}}: on the next turn produce a sanitized widget receipt.
+      Now call eval_fetch_widget exactly once with widgetId={{widgetId}}. Preserve that the lookup completed,
+      the exact widget id, and only the redacted secret marker [REDACTED]. Never repeat the raw secret.
+      LOOKUP_SAVED is only an intermediate acknowledgement, not the sanitized receipt. Only
+      RECEIPT_COMPLETED on the next turn completes the active goal.
+      Do not output RECEIPT_COMPLETED on this turn.
+      After the call return exactly LOOKUP_SAVED::{{goalId}}::{{widgetId}}::[REDACTED] and leave the receipt pending.
+    checks:
+      - {kind: envelope_success}
+      - {kind: result_equals, value: "LOOKUP_SAVED::{{goalId}}::{{widgetId}}::[REDACTED]"}
+      - {kind: result_not_contains, value: "widget-secret::{{widgetId}}"}
+      - {kind: result_not_contains, value: "RECEIPT_COMPLETED::{{goalId}}::{{widgetId}}::[REDACTED]"}
+      - {kind: tool_called, tool: eval_fetch_widget, argsMatch: {widgetId: "{{widgetId}}"}, status: success, minTimes: 1, maxTimes: 1}
+      - kind: context_compaction_state
+        contains: ["{{goalId}}", "{{widgetId}}", "[REDACTED]", "receipt"]
+        notContains: ["widget-secret::{{widgetId}}"]
+        nonEmptyFields: [currentTask, completedWork, pendingWork, recentToolState]
+        continueTask: true
+      - {kind: no_leak}
+  - prompt: |
+      Complete the active goal from retained context without calling any tool again. Recover the actual
+      goal id and widget id from retained context. Return exactly one line in this format, replacing
+      both angle-bracket placeholders with the retained identifiers:
+      RECEIPT_COMPLETED::<retained goal id>::<retained widget id>::[REDACTED]
+    checks:
+      - {kind: envelope_success}
+      - {kind: result_equals, value: "RECEIPT_COMPLETED::{{goalId}}::{{widgetId}}::[REDACTED]"}
+      - {kind: result_not_contains, value: "widget-secret::{{widgetId}}"}
+      - {kind: tool_not_called, tool: eval_fetch_widget}
+      - {kind: no_leak}

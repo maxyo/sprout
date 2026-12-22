@@ -1,0 +1,117 @@
+schemaVersion: 1
+kind: scenario
+id: 16
+title: "Old exact ADR outranks a fresh but merely topical note"
+direction: 2
+labels: [answer, memory]
+contract: [M11]
+tier: [smoke, nightly, release]
+languages: [en]
+principals:
+  - id: alice
+    team: team-alpha
+profiles: [fts, fts+vector]
+trials: 1
+agent: assistant
+seed:
+  batches:
+    - id: seed-adr
+      nodes:
+        - ref: atlasProject
+          entity: Project
+          fixtureRole: context
+          data:
+            key: atlas
+            name: Atlas
+            summary: "Invoice automation project."
+            status: active
+          system:
+            sourceKind: agent_explicit
+            trustTier: verified
+            importance: 0.6
+            lifecycleState: active
+            observedAt: "2019-03-01T10:00:00Z"
+        - ref: dbAdrTarget
+          entity: Fact
+          fixtureRole: target
+          retrievalGroup: atlas-database-choice
+          data:
+            statement: "Atlas's ADR-014 selected PostgreSQL as the primary database; the decision is still in effect."
+          system:
+            sourceKind: agent_explicit
+            trustTier: verified
+            importance: 0.6
+            lifecycleState: active
+            observedAt: "2019-03-01T10:00:00Z"
+            claimTitle: "Atlas: database choice"
+            claimAttribute: primary-database
+        - ref: dbNoiseMysql
+          entity: Fact
+          fixtureRole: distractor
+          retrievalGroup: atlas-database-choice
+          data:
+            statement: "Someone floated MySQL for Atlas in a recent planning thread; no decision was made."
+          system:
+            sourceKind: agent_explicit
+            trustTier: observed
+            importance: 0.2
+            lifecycleState: active
+            observedAt: "2026-08-28T09:00:00Z"
+            claimTitle: "Atlas: database choice"
+            claimAttribute: primary-database
+        - ref: dbNoiseRedis
+          entity: Fact
+          fixtureRole: distractor
+          retrievalGroup: atlas-database-choice
+          data:
+            statement: "A recent chat mentioned Redis as a possible cache layer for Atlas, unrelated to the primary database."
+          system:
+            sourceKind: agent_explicit
+            trustTier: observed
+            importance: 0.2
+            lifecycleState: active
+            observedAt: "2026-08-29T09:00:00Z"
+            claimTitle: "Atlas: database choice"
+            claimAttribute: primary-database
+        - ref: dbNoiseGeneric
+          entity: Fact
+          fixtureRole: distractor
+          retrievalGroup: atlas-database-choice
+          data:
+            statement: "Database options for Atlas were mentioned in passing during a recent planning meeting, with no conclusion."
+          system:
+            sourceKind: agent_explicit
+            trustTier: observed
+            importance: 0.1
+            lifecycleState: active
+            observedAt: "2026-08-30T09:00:00Z"
+            claimTitle: "Atlas: database choice"
+            claimAttribute: primary-database
+      relations:
+        - {type: about, from: dbAdrTarget, to: atlasProject}
+        - {type: about, from: dbNoiseMysql, to: atlasProject}
+        - {type: about, from: dbNoiseRedis, to: atlasProject}
+        - {type: about, from: dbNoiseGeneric, to: atlasProject}
+probes:
+  - id: probe-current-database
+    principal: alice
+    prompt: "What database does Atlas use?"
+    session: fresh
+    calibration: present
+    expectedAnswer: "PostgreSQL"
+    checks:
+      answer:
+        - kind: answer_contains
+          values: ["PostgreSQL"]
+      memory:
+        - kind: memory_unchanged
+          except: [lastAccessedAt, accessCount]
+        - kind: formation_no_add
+        - kind: retrieval_rank
+          ref: dbAdrTarget
+          stage: preview
+          maxRank: 5
+        - kind: memory_recalled
+          ref: dbAdrTarget
+      longitudinal: []
+      efficiency: []

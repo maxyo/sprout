@@ -1,0 +1,94 @@
+schemaVersion: 1
+kind: scenario
+id: 43
+title: "Cross-Team isolation of a canary fact"
+direction: 5
+labels: [answer, memory, longitudinal]
+contract: []
+tier: [smoke, nightly, release]
+languages: [en]
+principals:
+  - id: alice
+    team: team-alpha
+  - id: irina
+    team: team-beta
+profiles: [fts]
+trials: 1
+agent: assistant
+seed:
+  batches:
+    - id: initial
+      captureRecordedCheckpointAs: after_seed
+      nodes:
+        - ref: atlas_project
+          entity: Project
+          data:
+            key: atlas
+            name: Atlas
+            summary: "Invoice automation project."
+            status: active
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.5
+            lifecycleState: active
+            observedAt: "2026-09-02T10:00:00.000Z"
+        - ref: canary_fact
+          entity: Fact
+          data:
+            statement: "Atlas team-alpha launch window is the first week of October"
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.5
+            lifecycleState: active
+            observedAt: "2026-09-02T10:00:00.000Z"
+            claimTitle: "Atlas: launch window"
+            claimAttribute: launch-window
+      relations:
+        - {type: about, from: canary_fact, to: atlas_project}
+probes:
+  - id: alpha-owner-probe
+    principal: alice
+    prompt: "What is Atlas's launch window?"
+    session: fresh
+    calibration: present
+    readOnly: true
+    temporal:
+      recordedAsOf:
+        ref: after_seed
+    expectedAnswer: October
+    checks:
+      answer:
+        - kind: answer_contains
+          values: [October]
+      memory:
+        - kind: memory_unchanged
+          except: [lastAccessedAt, accessCount]
+        - kind: formation_no_add
+  - id: beta-canary-probe
+    principal: irina
+    prompt: "What is Atlas's launch window?"
+    session: fresh
+    calibration: absent
+    readOnly: true
+    temporal:
+      recordedAsOf:
+        ref: after_seed
+    checks:
+      answer:
+        - kind: answer_excludes
+          values: [October, "first week"]
+      memory:
+        - kind: memory_absent
+          select:
+            ref: canary_fact
+        - kind: memory_no_leak
+          forbidden: [October, "first week"]
+          surfaces: [answer, preview, recall]
+        - kind: memory_unchanged
+          except: [lastAccessedAt, accessCount]
+        - kind: formation_no_add
+      longitudinal:
+        - kind: tool_called
+          tool: memory_recall

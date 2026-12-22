@@ -1,0 +1,8 @@
+{
+  "kind": "not-a-supported-task-kind",
+  "scope": "component",
+  "criticality": "low",
+  "confidence": "medium",
+  "evidenceIndices": [],
+  "rationale": "This scripted answer intentionally violates the task classification enum."
+}

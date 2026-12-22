@@ -1,0 +1,25 @@
+export const MCP_BRIDGE_DIR_MODE = 0o700;
+export const MCP_BRIDGE_TRAVERSABLE_DIR_MODE = 0o711;
+export const MCP_BRIDGE_SOCKET_MODE = 0o600;
+export const MAX_PROCESS_OUTPUT_BYTES = 10 * 1024 * 1024;
+export const PROCESS_REAP_GRACE_MS = 5000;
+export const MCP_BRIDGE_CLOSE_GRACE_MS = 5000;
+export const CONTAINER_MCP_BRIDGE_DIR = '/tmp/sprout-mcp-bridge';
+export const CONTAINER_MCP_SOCKET_PATH = `${CONTAINER_MCP_BRIDGE_DIR}/mcp.sock`;
+export const CONTAINER_MCP_SERVER_NAME = 'sprout';
+export const MCP_BRIDGE_SUBDIR = 'mcp';
+export const CONTAINER_MCP_STDIO_BRIDGE_PATH = '/usr/local/bin/mcp-stdio-bridge.mjs';
+export const CONTAINER_EGRESS_DIR = '/tmp/sprout-egress';
+export const CONTAINER_EGRESS_SOCKET_PATH = `${CONTAINER_EGRESS_DIR}/egress.sock`;
+export const CONTAINER_EGRESS_FORWARDER_PATH = '/usr/local/bin/egress-forwarder.mjs';
+export const CONTAINER_EGRESS_PROXY_PORT = 3128;
+export const EGRESS_SUBDIR = 'egress';
+// Linux sockaddr_un.sun_path has 108 bytes including its trailing null byte.
+export const UNIX_SOCKET_PATH_MAX_BYTES = 107;
+export const MCPLS_NODE_OPTIONS = '--max-old-space-size=4096';
+export const CONTAINER_WORKER_UID = 1000;
+export const CONTAINER_WORKER_GID = 1000;
+export const CONTAINER_CODEX_HOME = '/home/node/.codex';
+export const CONTAINER_CLAUDE_HOME = '/home/node/.claude';
+export const CONTAINER_CODEX_SESSIONS_DIR = `${CONTAINER_CODEX_HOME}/sessions`;
+export const CONTAINER_CLAUDE_PROJECTS_DIR = `${CONTAINER_CLAUDE_HOME}/projects`;

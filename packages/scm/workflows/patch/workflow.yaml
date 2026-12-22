@@ -1,0 +1,151 @@
+dslVersion: 3
+name: patch
+description: Applies one bounded code change to the branch of a GitLab merge request.
+goal: Make exactly the requested change in the merge-request branch and push it once.
+integrations:
+  source: gitlab
+assistantGuide:
+  summary: Change the code in a GitLab merge request branch.
+  useWhen:
+    - The user wants a concrete code change made in an existing merge request.
+    - Review findings or discussion points have to be fixed in the branch.
+  doNotUseWhen:
+    - The user wants the change reviewed, published or approved; use `review`.
+    - The change is not described concretely enough to be made without judgement.
+    - The GitLab connection is unavailable.
+  sideEffects:
+    - Creates a writable workspace and edits the checked-out code.
+    - Commits and pushes once to the merge-request source branch.
+    - >-
+      The push relies on git rejecting a non-fast-forward update: if the remote branch moved after the patch was authored, nothing is published and the run reports the push as not applied.
+  launchConditions:
+    - The input must identify an accessible GitLab merge request.
+    - The input must state what to change.
+agents:
+  include:
+    - ./agents
+inputSchema: sprout://contracts/patch-input
+outputSchema: sprout://contracts/patch-output
+steps:
+  observe:
+    tool: get_pull_request
+    with:
+      repository: ${inputs.change.repository}
+      pullRequestNumber: ${inputs.change.changeNumber}
+
+  workspace-plan:
+    report: internal
+    value:
+      name: scm-workspace
+      description: Exact writable SCM patch checkout.
+      type: docker
+      owner: { kind: workflow }
+      path: .
+    outputSchema: sprout://contracts/scm-mounted-workspace-plan
+
+  checkout-ready:
+    assert:
+      - message: The merge-request head changed after diagnosis; review the new revision before repair.
+        items:
+          - "${((inputs.expectedHeadSha == null) || workflowEqual(inputs.expectedHeadSha, steps.observe.output.observation.headSha))}"
+    workflow: prepare-scm-workspace
+    with:
+      workspacePlan: ${steps["workspace-plan"].output}
+      source: ${steps.observe.output.checkoutSpec}
+      readOnly: false
+      installDependencies: true
+      meta: { kind: patch }
+
+  plan:
+    value:
+      expectedHeadSha: ${steps.observe.output.observation.headSha}
+      sourceBranch: ${steps.observe.output.observation.sourceBranch}
+      allowedPaths: ${inputs.allowedPaths}
+      instructions: ${inputs.instructions}
+      title: ${steps.observe.output.observation.title}
+      description: ${steps.observe.output.observation.description}
+    outputSchema: sprout://contracts/patch-plan
+
+  baseline:
+    tool: storage_inspect_workspace
+    with:
+      storage: ${steps["checkout-ready"].output.storage}
+      path: ${steps["checkout-ready"].output.path}
+      baseBranch: ${steps.observe.output.observation.targetBranch}
+
+  memory-context:
+    tool: memory_recall
+    onFailure: return
+    with:
+      query: ${inputs.change.repository}
+      entities: [ ScmRepository, CodebaseKnowledge, ProjectRule, ReviewFinding ]
+      filter:
+        provider: ${inputs.change.provider}
+        repository: ${inputs.change.repository}
+      limit: 10
+      includeRelations: false
+
+  author:
+    agent: patch-author
+    memoryDelivery: >-
+      ${[{text: steps["memory-context"].output?.contextJson ?? "", references: steps["memory-context"].output?.contextReferences ?? []}]}
+    after: [ baseline ]
+    mounts: >-
+      ${[mergeShallow(steps["checkout-ready"].output.storage, ({"target": "/workspace", "access": "readWrite"}))]}
+    llm:
+      profile: smart
+      reasoningEffort: high
+    with:
+      title: ${steps.plan.output.title}
+      description: ${steps.plan.output.description}
+      instructions: ${steps.plan.output.instructions}
+      repairContext: ${inputs.repairContext}
+      allowedPaths: ${steps.plan.output.allowedPaths}
+      memoryContext: "${(steps[\"memory-context\"].output?.contextJson ?? \"\")}"
+
+  commit-gate:
+    workflow: validate-scm-change
+    assert:
+      - message: The complete merge-request scope could not be inspected.
+        items:
+          - "${(size(steps.baseline.output.inspection.errors) === 0)}"
+          - "${(!steps.baseline.output.inspection.changedPathsTruncated)}"
+    with:
+      storage: ${steps["checkout-ready"].output.storage}
+      path: ${steps["checkout-ready"].output.path}
+      author: ${steps.author.output}
+      allowedPaths: >-
+        ${((inputs.authorityMode === "exact") ? inputs.allowedPaths : distinctBy(inputs.allowedPaths.concat(steps.baseline.output.inspection.changedPaths), (path) => (path)))}
+      protectedPaths: ${inputs.protectedPaths}
+
+  push:
+    tool: storage_commit_and_push_repository
+    approval: inherited
+    when: ${steps["commit-gate"].output.gate.commit}
+    onFailure: return
+    with:
+      storage: ${steps["checkout-ready"].output.storage}
+      path: ${steps["checkout-ready"].output.path}
+      message: ${steps.author.output.commitMessage}
+      connectionBindingRef: ${steps["checkout-ready"].output.connectionBindingRef}
+      branch: ${steps.plan.output.sourceBranch}
+
+  outcome:
+    report: internal
+    value:
+      authorSummary: ${steps.author.output.summary}
+      verificationNotes: ${steps.author.output.verificationNotes}
+      checks: ${steps["commit-gate"].output.checks}
+      status: >-
+        ${((!steps["commit-gate"].output.gate.commit) ? "blocked" : ((steps.push.report.status === "recovery_required") ? "recovery_required" : ((((steps.push.report.status !== "applied") || (!(steps.push.output?.pushed ?? false))) || workflowEqual((steps.push.output?.commitSha ?? ""), steps.plan.output.expectedHeadSha)) ? "not_applied" : "applied")))}
+      reasonCode: >-
+        ${((!steps["commit-gate"].output.gate.commit) ? "patch_rejected" : ((steps.push.report.status === "recovery_required") ? "push_recovery_required" : ((((steps.push.report.status !== "applied") || (!(steps.push.output?.pushed ?? false))) || workflowEqual((steps.push.output?.commitSha ?? ""), steps.plan.output.expectedHeadSha)) ? "push_not_applied" : "patch_pushed")))}
+      branch: ${steps.plan.output.sourceBranch}
+      headSha: ${steps.plan.output.expectedHeadSha}
+      pushedCommitSha: >-
+        ${(((steps.push.report.status === "applied") && (steps.push.outcome.output?.pushed ?? false)) ? (steps.push.outcome.output?.commitSha ?? null) : null)}
+      summary: ${steps["commit-gate"].output.gate.summary}
+      blockers: ${steps["commit-gate"].output.gate.blockers}
+      actionRefs: "${compact([(steps.push.outcome.execution?.actionRef ?? null)])}"
+    outputSchema: sprout://contracts/patch-output
+returns: ${steps.outcome.output}

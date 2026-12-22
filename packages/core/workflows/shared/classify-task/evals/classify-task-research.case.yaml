@@ -1,0 +1,37 @@
+id: classify-task-research-only
+description: Classifies investigation-only work as research without implying implementation.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 1200000
+suites:
+  - classify-task
+  - classification-research
+  - classification-tiebreak
+  - classification-confidence-medium
+matrix:
+  providers:
+    - codex
+workflow: self
+inputsFile: ./fixtures/input.research.json
+checks:
+  - kind: envelope_success
+  - kind: output_field_equals
+    field: profile.taskKey
+    value: sprout:eval-research-only
+  - kind: output_field_equals
+    field: profile.kind
+    value: research
+  - kind: output_field_equals
+    field: profile.scope
+    value: component
+  - kind: output_field_equals
+    field: profile.criticality
+    value: low
+  - kind: output_field_equals
+    field: profile.confidence
+    value: medium
+  - kind: output_field_equals
+    field: profile.evidences
+    value: []
+  - kind: no_leak

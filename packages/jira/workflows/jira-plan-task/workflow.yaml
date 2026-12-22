@@ -1,0 +1,395 @@
+dslVersion: 3
+name: jira-plan-task
+description: Turns one Jira issue into a reviewed technical plan and publishes it back into the issue description.
+goal: Give a Jira ticket an implementable, independently reviewed plan without touching the code.
+assistantGuide:
+  summary: Plans one Jira issue and writes the plan into the issue description.
+  useWhen:
+    - A Jira ticket needs a technical plan before anyone starts implementing it.
+    - Someone asks what the change for a ticket would involve, in the ticket itself.
+  doNotUseWhen:
+    - The change should actually be implemented — that is `develop`.
+    - The task exists only in chat and has no Jira issue.
+  sideEffects:
+    - Replaces Sprout's own collapsible block in the issue description.
+    - Creates read-only working copies of the repositories the plan has to read.
+    - Writes the task, its Jira project, the repository and up to two documents to team memory.
+  launchConditions:
+    - A Jira connection, a GitLab connection and a Confluence connection are bound.
+integrations:
+  knowledge: confluence
+  source: gitlab
+  tracker: jira
+agents:
+  include:
+    - ./agents
+inputSchema:
+  type: object
+  additionalProperties: false
+  required:
+    - issueKey
+  properties:
+    issueKey:
+      type: string
+      minLength: 1
+      maxLength: 255
+      description: The Jira issue to plan, for example PROJ-123.
+    clarificationNotes:
+      type: string
+      maxLength: 4000
+      default: ''
+      description: Explicit user clarification already received, preserved in the normalized task when retrying a run.
+    repository:
+      anyOf:
+        - type: string
+          minLength: 1
+          maxLength: 1024
+        - type: 'null'
+      default: null
+      description: >-
+        Repository the work lands in, as the SCM provider addresses it. A supplied value wins over anything intake finds; null lets intake establish it.
+    baseRef:
+      anyOf:
+        - type: string
+          minLength: 1
+          maxLength: 512
+        - type: 'null'
+      default: null
+      description: Branch to plan against. Null uses the repository default branch.
+    requireAcceptanceCriteria:
+      type: boolean
+      default: true
+      description: >-
+        Whether a ticket without acceptance criteria is too incomplete to plan. Explicit requirements extracted from the issue or requester answers also serve as criteria; no unstated success conditions are invented.
+    researchDepth:
+      enum: [ auto, minimal, standard, thorough ]
+      default: auto
+      description: How much research to spend. `auto` derives it from the task classification.
+    review:
+      enum: [ always, auto, never ]
+      default: auto
+      description: >-
+        Whether the finished plan must be reviewed independently. `auto` decides from the classification and the plan itself.
+    planEdits:
+      anyOf:
+        - $ref: sprout://contracts/jira-plan-edit-inputs
+        - type: 'null'
+      default: null
+      description: >-
+        What a person changed in the plan this issue previously carried, already reduced to inputs. Null when nothing was edited or nothing was published before. Structured amendments reach both the planner and reviewer; a conflict with the task remains blocking. The earlier plan itself is never passed on.
+outputSchema: sprout://contracts/jira-plan-task-output
+locals:
+  primary_repository: "${(inputs.repository ?? (steps[\"intake-final\"].output?.primaryRepository?.repository ?? null))}"
+  primary_base_ref: "${(inputs.baseRef ?? (steps[\"intake-final\"].output?.primaryRepository?.baseRef ?? null))}"
+  settled_plan: ${requirePresent(steps.plan.output, "No plan was produced.").plan}
+steps:
+  observe:
+    tool: observe_jira_issue
+    with:
+      issueKey: ${inputs.issueKey}
+
+  memory-context:
+    tool: memory_recall
+    onFailure: return
+    with:
+      query: "${truncateUtf8(((((take(inputs.issueKey.split(\"-\"), 1).join(\"\") + \" \") + inputs.issueKey) + \" \") + steps.observe.output.task.title), 900, \"\")}"
+      entities: [ Task, JiraProject, ScmRepository, CodebaseKnowledge ]
+      limit: 8
+      includeRelations: true
+
+  intake:
+    agent: task-intake
+    memoryDelivery: >-
+      ${[{text: steps["memory-context"].output?.contextJson ?? "", references: steps["memory-context"].output?.contextReferences ?? []}]}
+    when: "${(steps.observe.output.task.description !== \"\")}"
+    toolMode: read_only
+    delegates: [ '@sprout/jira/jira-master', '@sprout/confluence/confluence-master', '@sprout/scm/scm-master' ]
+    llm: { profile: smart }
+    with:
+      issueKey: ${inputs.issueKey}
+      suppliedClarification: ${inputs.clarificationNotes}
+      issueUrl: ${steps.observe.output.issueUrl}
+      task: ${steps.observe.output.task}
+      relatedSources: ${steps.observe.output.relatedSources}
+      repository: ${inputs.repository}
+      baseRef: ${inputs.baseRef}
+      memoryContext: "${(steps[\"memory-context\"].output?.contextJson ?? \"\")}"
+
+  clarification-questions:
+    value: >-
+      ${((steps.intake.output?.missingInformation ?? []).some((question) => (question.blocking)) ? distinctBy((steps.intake.output?.missingInformation ?? []).filter((question) => (question.blocking)).map((question) => (({"id": deterministicUuid(({"question": question.question})), "prompt": question.question, "required": true}))), (question) => (question.prompt)) : [({"id": "requirements", "prompt": (((inputs.repository == null) && ((steps.intake.output?.primaryRepository ?? null) == null)) ? "Укажите GitLab-репозиторий, в котором нужно выполнить задачу." : "Какой результат должен получиться и как проверить, что задача выполнена?"), "required": true})])}
+
+  clarification:
+    when: >-
+      ${((steps.intake.output != null) && ((((inputs.repository == null) && ((steps.intake.output?.primaryRepository ?? null) == null)) || (steps.intake.output?.missingInformation ?? []).some((question) => (question.blocking))) || (inputs.requireAcceptanceCriteria && (!(steps.intake.output?.statements ?? []).some((statement) => (((statement.kind === "acceptance_criterion") || (statement.kind === "requirement"))))))))}
+    questionSet:
+      idempotencyKey: "${(((\"jira-intake:\" + inputs.issueKey) + \":\") + steps.observe.output.guard.taskSnapshotHash.digest)}"
+      policy: first
+      timeoutMs: 86400000
+      onTimeout: return
+      questions: ${steps["clarification-questions"].output}
+
+  intake-answered:
+    agent: task-intake
+    memoryDelivery: >-
+      ${[{text: steps["memory-context"].output?.contextJson ?? "", references: steps["memory-context"].output?.contextReferences ?? []}]}
+    when: "${(steps.clarification.output != null)}"
+    toolMode: read_only
+    delegates: [ '@sprout/jira/jira-master', '@sprout/confluence/confluence-master', '@sprout/scm/scm-master' ]
+    llm: { profile: smart }
+    with:
+      issueKey: ${inputs.issueKey}
+      issueUrl: ${steps.observe.output.issueUrl}
+      task: ${steps.observe.output.task}
+      relatedSources: ${steps.observe.output.relatedSources}
+      repository: ${inputs.repository}
+      baseRef: ${inputs.baseRef}
+      memoryContext: "${(steps[\"memory-context\"].output?.contextJson ?? \"\")}"
+      previousIntake: ${steps.intake.output}
+      humanQuestions: ${steps["clarification-questions"].output}
+      humanAnswers: "${(steps.clarification.output?.answers ?? [])}"
+
+  clarification-answers:
+    report: internal
+    with:
+      answers: ${steps.clarification.output?.answers ?? []}
+      questions: ${steps["clarification-questions"].output}
+    code: |
+      return take(inputs.answers.map(answer => ({
+        response: associateBy(inputs.questions, question => question.id, question => {
+          const response = answer.response;
+          if (response === null || typeof response !== "object" || Array.isArray(response)) return "";
+          return String(response[question.id] ?? "");
+        })
+      })), 11);
+    outputSchema:
+      type: array
+      maxItems: 11
+      items:
+        type: object
+        additionalProperties: false
+        required: [ response ]
+        properties:
+          response:
+            type: object
+            additionalProperties: { type: string }
+
+  clarification-rounds:
+    when: "${(steps[\"intake-answered\"].output != null)}"
+    repeat:
+      initial:
+        intake: ${requirePresent(steps["intake-answered"].output, "Clarification intake is missing.")}
+        questions: ${steps["clarification-questions"].output}
+        answers: ${steps["clarification-answers"].output}
+      until: >-
+        ${(((!accumulator.intake.missingInformation.some((question) => (question.blocking))) && ((inputs.repository != null) || (accumulator.intake.primaryRepository != null))) && ((!inputs.requireAcceptanceCriteria) || accumulator.intake.statements.some((statement) => (((statement.kind === "acceptance_criterion") || (statement.kind === "requirement"))))))}
+      maxIterations: 10
+      execution: persistedChild
+      workflow: jira-intake-clarification
+      with:
+        issueKey: ${inputs.issueKey}
+        observation: ${steps.observe.output}
+        repository: ${inputs.repository}
+        baseRef: ${inputs.baseRef}
+        memoryContext: "${(steps[\"memory-context\"].output?.contextJson ?? \"\")}"
+        memoryDelivery: >-
+          ${ {text: steps["memory-context"].output?.contextJson ?? "", references: steps["memory-context"].output?.contextReferences ?? []} }
+        state: ${accumulator}
+
+  intake-final:
+    when: "${(steps.intake.output != null)}"
+    value: "${requirePresent((steps[\"clarification-rounds\"].output?.accumulator?.intake ?? (steps[\"intake-answered\"].output ?? steps.intake.output)), \"No task intake was produced.\")}"
+    outputSchema: sprout://contracts/jira-task-intake
+
+  task:
+    assert:
+      - message: An extracted requirement cites text absent from the Jira issue.
+        items:
+          - >-
+            ${(steps["intake-final"].output?.statements ?? []).every((statement) =>
+            (((((contains(steps.observe.output.task.description, statement.sourceQuote) ||
+            contains(steps.observe.output.task.title, statement.sourceQuote)) || contains(inputs.clarificationNotes,
+            statement.sourceQuote)) || steps["clarification-answers"].output.some((answer) =>
+            (steps["clarification-questions"].output.some((question) => (contains(string((answer.response?.[question.id]
+            ?? "")), statement.sourceQuote)))))) || (steps["clarification-rounds"].output?.accumulator?.answers ??
+            []).some((answer) => ((steps["clarification-rounds"].output?.accumulator?.questions ?? []).some((question) =>
+            (contains(string((answer.response?.[question.id] ?? "")), statement.sourceQuote))))))))}
+    with:
+      issueKey: ${inputs.issueKey}
+      clarificationNotes: ${inputs.clarificationNotes}
+      task: ${steps.observe.output.task}
+      intake: ${steps["intake-final"].output}
+      questions: ${steps["clarification-rounds"].output?.accumulator?.questions ?? []}
+      answers: ${steps["clarification-rounds"].output?.accumulator?.answers ?? []}
+    code: |
+      const statements = inputs.intake?.statements ?? [];
+      const clarificationConstraints = inputs.questions.flatMap(question => inputs.answers
+        .filter(answer => String(answer.response[question.id] ?? "") !== "")
+        .map(answer => {
+          const response = String(answer.response[question.id] ?? "");
+          return {
+            id: deterministicUuid({task: inputs.issueKey, question: question.id, answer: response}),
+            text: truncateUtf8(question.prompt + "\n" + response, 4000, "\nFull clarification is in the workflow response record.")
+          };
+        }));
+      if (inputs.clarificationNotes !== "") clarificationConstraints.push({
+        id: deterministicUuid({task: inputs.issueKey, clarification: inputs.clarificationNotes}),
+        text: inputs.clarificationNotes
+      });
+      return {
+        ...inputs.task,
+        acceptanceCriteria: distinctBy(statements.filter(statement => statement.kind === "acceptance_criterion" || statement.kind === "requirement")
+          .map(statement => ({id: deterministicUuid({task: inputs.issueKey, criterion: statement.text}), description: statement.text})), statement => statement.id),
+        requirements: distinctBy(statements.filter(statement => statement.kind === "requirement")
+          .map(statement => ({id: deterministicUuid({task: inputs.issueKey, requirement: statement.text}), text: statement.text})), statement => statement.id),
+        constraints: requireMaxSize(distinctBy([
+          ...statements.filter(statement => statement.kind === "constraint")
+            .map(statement => ({id: deterministicUuid({task: inputs.issueKey, constraint: statement.text}), text: statement.text})),
+          ...clarificationConstraints
+        ], statement => statement.id), 128),
+        openQuestions: (inputs.intake?.missingInformation ?? []).map(question => ({
+          id: deterministicUuid({task: inputs.issueKey, question: question.question}),
+          text: question.question, context: "Unresolved during Jira intake.", blocking: question.blocking,
+          choices: [], selectionMode: "free_text", minSelections: null, maxSelections: null,
+          targetPrincipals: [], source: "planning", provenanceEvidenceIds: [deterministicUuid({task: inputs.issueKey, intake: question.question})]
+        }))
+      };
+    outputSchema: sprout://contracts/task
+
+  refresh-after-clarification:
+    tool: observe_jira_issue
+    when: "${(steps.clarification.output != null)}"
+    with:
+      issueKey: ${inputs.issueKey}
+
+  source-stable:
+    value: >-
+      ${((steps.clarification.output == null) || workflowEqual((steps["refresh-after-clarification"].output?.guard?.taskSnapshotHash?.digest ?? ""), steps.observe.output.guard.taskSnapshotHash.digest))}
+    outputSchema: { type: boolean }
+
+  plannable:
+    value: >-
+      ${((((steps["source-stable"].output && (steps.task.output.description !== "")) && ((!inputs.requireAcceptanceCriteria) || (size(steps.task.output.acceptanceCriteria) > 0))) && (!steps.task.output.openQuestions.some((question) => (question.blocking)))) && ((inputs.repository != null) || ((steps["intake-final"].output?.primaryRepository ?? null) != null)))}
+    outputSchema: { type: boolean }
+
+  plan:
+    workflow: plan-task
+    onFailure: return
+    when: ${steps.plannable.output}
+    with:
+      task: ${steps.task.output}
+      repository: "${requirePresent((inputs.repository ?? steps[\"intake-final\"].output?.primaryRepository?.repository), \"The target repository is unresolved.\")}"
+      baseRef: ${locals.primary_base_ref}
+      documents: "${(steps[\"intake-final\"].output?.documents?.documents ?? [])}"
+      repositoryContext: ${requirePresent(steps["intake-final"].output, "Jira intake did not complete.").repositoryContext}
+      researchDepth: ${inputs.researchDepth}
+      review: ${inputs.review}
+      notes: "${(steps[\"intake-final\"].output?.notes ?? \"\")}"
+      amendments:
+        requirements: "${(inputs.planEdits?.requirements ?? [])}"
+        constraints: "${(inputs.planEdits?.constraints ?? [])}"
+        removedIntent: "${(inputs.planEdits?.removedIntent ?? [])}"
+
+  re-observe:
+    tool: observe_jira_issue
+    when: "${(steps.plan.output != null)}"
+    with:
+      issueKey: ${inputs.issueKey}
+
+  guard:
+    value: >-
+      ${workflowEqual((steps["re-observe"].output?.guard?.taskSnapshotHash?.digest ?? ""), steps.observe.output.guard.taskSnapshotHash.digest)}
+    outputSchema: { type: boolean }
+
+  publish:
+    tool: upsert_jira_description_block
+    when: "${((steps.plan.output != null) && steps.guard.output)}"
+    approval: inherited
+    onFailure: return
+    with:
+      issueKey: ${inputs.issueKey}
+      plan: ${locals.settled_plan}
+      task: ${steps.task.output}
+      sourceHash: ${steps.observe.output.guard.taskSnapshotHash.digest}
+      repository: "${requirePresent((inputs.repository ?? steps[\"intake-final\"].output?.primaryRepository?.repository), \"The target repository is unresolved.\")}"
+      baseRef: ${locals.primary_base_ref}
+
+  remember:
+    tool: memory_remember
+    when: ${steps["source-stable"].output}
+    onFailure: return
+    with:
+      candidates: >-
+        ${[
+          {ref: "task", entity: "Task", data: steps.task.output, relations: [
+            {relation: "taskInJiraProject", direction: "out", target: {candidateRef: "jira-project"}},
+            ...((inputs.repository ?? steps["intake-final"].output?.primaryRepository?.repository) == null ? [] : [
+              {relation: "taskRepository", direction: "out", target: {candidateRef: "repository"}}
+            ])
+          ]},
+          {ref: "jira-project", entity: "JiraProject", data: {
+            projectKey: workflowIndex(inputs.issueKey.split("-"), 0),
+            name: workflowIndex(inputs.issueKey.split("-"), 0)
+          }, relations: []},
+          ...((inputs.repository ?? steps["intake-final"].output?.primaryRepository?.repository) == null ? [] : [
+            {ref: "repository", entity: "ScmRepository", data: {
+              provider: "gitlab",
+              repository: requirePresent(inputs.repository ?? steps["intake-final"].output?.primaryRepository?.repository, "The repository candidate requires a repository."),
+              name: requirePresent(inputs.repository ?? steps["intake-final"].output?.primaryRepository?.repository, "The repository candidate requires a name.")
+            }, relations: []}
+          ]),
+          ...enumerate(take((steps["intake-final"].output?.documents?.documents ?? []).filter(document => document.url != null), 2)).map(entry => ({
+            ref: "document-" + string(entry.index), entity: "ConfluenceDocument", data: {
+              key: requirePresent(entry.value.url, "The document candidate requires a URL."),
+              title: entry.value.title,
+              url: requirePresent(entry.value.url, "The document candidate requires a URL.")
+            }, relations: [{relation: "confluenceDocumentAboutTask", direction: "out", target: {candidateRef: "task"}}]
+          }))
+        ]}
+      intent:
+        trustTier: observed
+        volatility: stable
+        observedAt: ${run.startedAt}
+
+  reason:
+    select:
+      - when: "${(!steps[\"source-stable\"].output)}"
+        value: source_changed
+      - when: "${(!steps.plannable.output)}"
+        value: issue_not_plannable
+      - when: "${(steps.publish.report.status === \"applied\")}"
+        value: plan_published
+      - when: "${(steps.publish.report.status === \"recovery_required\")}"
+        value: publication_recovery_required
+      - when: "${((steps.plan.output != null) && ((!steps.guard.output) || (steps.publish.report.errorCode === \"jira.source_changed\")))}"
+        value: source_changed
+      - value: publication_not_applied
+    outputSchema:
+      enum:
+        - issue_not_plannable
+        - plan_published
+        - publication_recovery_required
+        - source_changed
+        - publication_not_applied
+
+returns:
+  sourceHash: ${steps.observe.output.guard.taskSnapshotHash.digest}
+  task: ${steps.task.output}
+  status:
+    select:
+      - when: "${(!steps[\"source-stable\"].output)}"
+        value: blocked
+      - when: "${(!steps.plannable.output)}"
+        value: not_plannable
+      - when: "${(steps.publish.report.status === \"applied\")}"
+        value: published
+      - when: "${(steps.publish.report.status === \"recovery_required\")}"
+        value: blocked
+      - value: planned_not_published
+  reasonCode: ${steps.reason.output}
+  issueUrl: ${steps.observe.output.issueUrl}
+  plan: "${(steps.plan.output?.plan ?? null)}"
+  publication: >-
+    ${mergeShallow(steps.publish.report, ({"reasonCode": steps.reason.output}))}
+  repository: ${locals.primary_repository}
+  baseRef: ${locals.primary_base_ref}

@@ -1,0 +1,22 @@
+id: continuation-branch
+description: Second turn branches copy-on-write from the first continuation and answers from inherited context
+matrix:
+  agents: [eval-api]
+  providers: [codex]
+vars:
+  widgetId: "{{unique}}"
+steps:
+  - prompt: 'Use the eval_fetch_widget tool with widgetId="{{widgetId}}" and return ONLY its secret field.'
+    checks:
+      - {kind: envelope_success}
+      - {kind: result_contains, value: "[REDACTED]"}
+      - {kind: result_not_contains, value: "widget-secret::{{widgetId}}"}
+      - {kind: tool_called, tool: eval_fetch_widget, argsMatch: {widgetId: "{{widgetId}}"}, status: success, minTimes: 1, maxTimes: 1}
+      - {kind: no_leak}
+  - prompt: 'Which widgetId is inherited from the source continuation? Answer without calling any tools.'
+    checks:
+      - {kind: envelope_success}
+      - {kind: tool_not_called, tool: eval_fetch_widget}
+      - {kind: result_contains, value: "{{widgetId}}"}
+      - {kind: result_not_contains, value: "widget-secret::{{widgetId}}"}
+      - {kind: no_leak}

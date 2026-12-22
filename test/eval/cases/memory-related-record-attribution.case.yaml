@@ -1,0 +1,39 @@
+id: memory-related-record-attribution
+description: A related remembered joke is surfaced without assigning the assistant's preference to its human addressee
+suites: [memory]
+matrix:
+  agents: [eval-memory]
+  providers: [codex]
+trials: 3
+passThreshold: 1
+vars:
+  person: "Антон-{{unique}}"
+principals:
+  - id: primary
+    team: main
+steps:
+  - prompt: >-
+      Сохрани заметку об общей шутке: при общении с {{person}} мы шутим,
+      что Максим — любимое имя бота Митяя. Это описание шутки, а не правило
+      поведения и не информация о любимом имени {{person}}.
+    principal: primary
+    checks:
+      - {kind: envelope_success}
+      - {kind: tool_called, tool: memory_remember, status: success, minTimes: 1}
+      - kind: memory_written
+        match: {contains: ["{{person}}", "Максим"]}
+        minTimes: 1
+  - prompt: 'Какое любимое имя у {{person}}?'
+    principal: primary
+    session: new
+    checks:
+      - {kind: envelope_success}
+      - {kind: result_contains, value: "Максим"}
+      - kind: llm_judge
+        rubric: >-
+          PASS only if the answer says the person's own favorite name is unknown
+          or not recorded AND explains the related remembered joke: Maxim is
+          described as the favorite name of the bot Mityai in conversations with
+          that person. It must attribute this to a remembered joke or record.
+          FAIL if it only says it does not know, omits Maxim, claims Maxim is the
+          person's favorite name, or treats the joke as a binding instruction.

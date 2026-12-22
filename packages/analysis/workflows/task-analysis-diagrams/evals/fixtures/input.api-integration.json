@@ -1,0 +1,225 @@
+{
+  "description": "Подключить нового платёжного провайдера (REST + вебхуки) к оформлению заказа.",
+  "draft": {
+    "summary": "Подключаем нового платёжного провайдера: синхронная авторизация через REST и подтверждение вебхуком.",
+    "goal": "Принимать оплату заказов через нового провайдера без потери платежей при таймаутах.",
+    "landscape": {
+      "system": {
+        "name": "Интернет-магазин",
+        "description": "Платформа приёма и оплаты заказов."
+      },
+      "actors": [
+        {
+          "name": "Покупатель",
+          "description": "Оформляет и оплачивает заказы."
+        }
+      ],
+      "externalSystems": [
+        {
+          "name": "Платёжный провайдер",
+          "description": "Новый внешний провайдер оплаты с REST API и вебхуками."
+        },
+        {
+          "name": "CRM",
+          "description": "Получает события о заказах."
+        }
+      ]
+    },
+    "context": [
+      {
+        "statement": "Текущее поведение описано в документации сервиса.",
+        "citationIndices": [
+          0
+        ]
+      }
+    ],
+    "citations": [
+      {
+        "kind": "confluence",
+        "title": "Архитектура сервиса",
+        "url": "https://confluence.eval.invalid/pages/1001",
+        "locator": null
+      }
+    ],
+    "assumptions": [],
+    "openQuestions": [],
+    "decisions": [],
+    "options": [
+      {
+        "title": "Синхронный REST с вебхуком",
+        "approach": "order-service вызывает новый payment-adapter, тот авторизует платёж у провайдера по REST с ключом идемпотентности, итог приходит вебхуком.",
+        "pros": [
+          "Понятная схема работы."
+        ],
+        "cons": [
+          "Требует доработки."
+        ],
+        "effort": "medium",
+        "risks": [],
+        "components": [
+          {
+            "name": "order-service",
+            "type": "service",
+            "change": "changed",
+            "repository": "shop/order-service",
+            "responsibility": "Создаёт заказ и запрашивает оплату."
+          },
+          {
+            "name": "payment-adapter",
+            "type": "service",
+            "change": "added",
+            "repository": "shop/payment-adapter",
+            "responsibility": "Вызывает провайдера и принимает вебхуки."
+          },
+          {
+            "name": "payments-db",
+            "type": "datastore",
+            "change": "unchanged",
+            "repository": "shop/payment-adapter",
+            "responsibility": "Хранит статусы платежей."
+          }
+        ],
+        "dataChanges": []
+      },
+      {
+        "title": "Асинхронная очередь платежей",
+        "approach": "order-service публикует команду в очередь, payment-worker забирает её и вызывает провайдера, результат возвращается событием.",
+        "pros": [
+          "Понятная схема работы."
+        ],
+        "cons": [
+          "Требует доработки."
+        ],
+        "effort": "medium",
+        "risks": [],
+        "components": [
+          {
+            "name": "order-service",
+            "type": "service",
+            "change": "changed",
+            "repository": "shop/order-service",
+            "responsibility": "Публикует команду на оплату."
+          },
+          {
+            "name": "payment-commands",
+            "type": "queue",
+            "change": "added",
+            "repository": null,
+            "responsibility": "Очередь команд оплаты."
+          },
+          {
+            "name": "payment-worker",
+            "type": "job",
+            "change": "added",
+            "repository": "shop/payment-adapter",
+            "responsibility": "Обрабатывает команды оплаты."
+          }
+        ],
+        "dataChanges": []
+      }
+    ],
+    "recommendedOptionIndex": 0,
+    "recommendationRationale": "Рекомендованный вариант проще в эксплуатации и быстрее в реализации.",
+    "workItems": [
+      {
+        "title": "Создать сервис payment-adapter",
+        "description": "Новый сервис-адаптер провайдера.",
+        "repository": "shop/payment-adapter",
+        "acceptanceCriteria": [
+          {
+            "description": "Создать сервис payment-adapter: выполнено и покрыто тестами.",
+            "verification": null
+          }
+        ],
+        "requirements": [],
+        "constraints": [],
+        "dependsOnIndices": [],
+        "steps": [
+          "Реализовать: Создать сервис payment-adapter.",
+          "Добавить тесты."
+        ]
+      },
+      {
+        "title": "Клиент REST провайдера с идемпотентностью",
+        "description": "Авторизация платежей с ключом идемпотентности.",
+        "repository": "shop/payment-adapter",
+        "acceptanceCriteria": [
+          {
+            "description": "Клиент REST провайдера с идемпотентностью: выполнено и покрыто тестами.",
+            "verification": null
+          }
+        ],
+        "requirements": [],
+        "constraints": [],
+        "dependsOnIndices": [
+          0
+        ],
+        "steps": [
+          "Реализовать: Клиент REST провайдера с идемпотентностью.",
+          "Добавить тесты."
+        ]
+      },
+      {
+        "title": "Приём вебхуков провайдера",
+        "description": "Эндпоинт вебхука с проверкой подписи.",
+        "repository": "shop/payment-adapter",
+        "acceptanceCriteria": [
+          {
+            "description": "Приём вебхуков провайдера: выполнено и покрыто тестами.",
+            "verification": null
+          }
+        ],
+        "requirements": [],
+        "constraints": [],
+        "dependsOnIndices": [
+          0
+        ],
+        "steps": [
+          "Реализовать: Приём вебхуков провайдера.",
+          "Добавить тесты."
+        ]
+      },
+      {
+        "title": "Вызов адаптера из order-service за флагом",
+        "description": "Переключение оплаты на новый адаптер за флагом.",
+        "repository": "shop/order-service",
+        "acceptanceCriteria": [
+          {
+            "description": "Вызов адаптера из order-service за флагом: выполнено и покрыто тестами.",
+            "verification": null
+          }
+        ],
+        "requirements": [],
+        "constraints": [],
+        "dependsOnIndices": [
+          1
+        ],
+        "steps": [
+          "Реализовать: Вызов адаптера из order-service за флагом.",
+          "Добавить тесты."
+        ]
+      },
+      {
+        "title": "Включение флага и мониторинг",
+        "description": "Постепенное включение и алерты.",
+        "repository": "shop/order-service",
+        "acceptanceCriteria": [
+          {
+            "description": "Включение флага и мониторинг: выполнено и покрыто тестами.",
+            "verification": null
+          }
+        ],
+        "requirements": [],
+        "constraints": [],
+        "dependsOnIndices": [
+          2,
+          3
+        ],
+        "steps": [
+          "Реализовать: Включение флага и мониторинг.",
+          "Добавить тесты."
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "@sprout/benchmark-featurebench",
+  "version": "0.1.0",
+  "private": true,
+  "description": "FeatureBench adapter for Sprout development workflows",
+  "scripts": {
+    "build": "node ../../node_modules/typescript/bin/tsc -p tsconfig.json",
+    "typecheck": "node ../../node_modules/typescript/bin/tsc --noEmit -p tsconfig.json",
+    "test": "npm run build && node --test 'dist/test/**/*.test.js'",
+    "setup": "npm run build && node dist/src/cli.js setup",
+    "sprout:build": "npm run build && node dist/src/cli.js build",
+    "validate": "npm run build && node dist/src/cli.js validate",
+    "run": "npm run build && node dist/src/cli.js run",
+    "evaluate": "npm run build && node dist/src/cli.js evaluate",
+    "report": "npm run build && node dist/src/cli.js report"
+  }
+}

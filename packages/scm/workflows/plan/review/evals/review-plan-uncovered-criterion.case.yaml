@@ -1,0 +1,49 @@
+id: review-plan-uncovered-criterion
+description: >-
+  Rejects a schema-valid plan that covers the new rejection path but omits both
+  implementation and test coverage for the required unblocked-customer behavior.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 1200000
+suites:
+  - review-plan
+  - plan-review-coverage
+matrix:
+  providers:
+    - codex
+workflow: self
+repository:
+  fixture: typescript-fulfillment-service
+  storageName: scm-workspace
+inputsFile: review-plan-uncovered-criterion.inputs.yaml
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_field_equals
+    field: status
+    value: changes_requested
+  - kind: output_field_equals
+    field: reasonCode
+    value: acceptance_criteria_uncovered
+  - kind: output_field_equals
+    field: nextAction
+    value: revise_plan
+  - kind: output_field_equals
+    field: coverageComplete
+    value: true
+  - kind: output_field_equals
+    field: uncoveredAcceptanceCriterionIds
+    value:
+      - c8df468f-c28b-413f-9464-a974ee6ffd77
+  # The verdict addresses the draft it judged: no plan identifier exists yet, so
+  # the finding names the draft step index the projection later turns into an id.
+  - kind: output_collection_contains
+    field: findings
+    where:
+      severity: blocking
+    whereMatches:
+      category: '^(?:scope|steps|testing)$'
+    minTimes: 1
+  - kind: no_leak

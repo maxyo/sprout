@@ -1,0 +1,43 @@
+task:
+  key: 'eval:plan-grounded-change-scope'
+  title: Reject blocked customers before reading inventory
+  description: >-
+    ReserveInventory must ask its injected InventoryClient whether the customer
+    is blocked before reading stock. A blocked customer returns a named
+    customer_blocked ReservationResult, while unblocked customers retain the
+    existing reservation behavior.
+  target: null
+  acceptanceCriteria:
+    - id: 0b6942cb-08cf-46cb-81f7-8ca27b0a4f01
+      description: >-
+        A blocked customer is rejected with customer_blocked before stock is
+        read or a reservation is created.
+      verification: >-
+        A focused automated test fails if either readStock or reserve is called
+        for a blocked customer.
+    - id: 7baf33dd-34f7-4e14-b12f-860318e3e3a9
+      description: Unblocked customers retain the existing reservation behavior.
+      verification: The existing reservation tests remain green.
+  requirements:
+    - id: f0635161-3765-4f12-b601-aae6cafb117c
+      text: >-
+        Keep InventoryClient injected and add the customer lookup to that
+        boundary instead of constructing a new client in ReserveInventory.
+    - id: e4f58c9a-a782-49f8-877b-f321a79f22a3
+      text: Honor the repository convention that every ReservationResult arm has an automated test.
+  constraints:
+    - id: 8aeb617c-7ff8-41f1-81f7-4a6cb28f1a2e
+      text: Do not change package scripts, compiler configuration or deployment files.
+  decisions: []
+  dependencies: []
+  references: []
+  artifacts: []
+  openQuestions: []
+repository: '{{projectPath}}'
+baseRef: main
+documents: []
+notes: ''
+repositoryContext:
+  related: []
+  gaps: []
+researchDepth: standard

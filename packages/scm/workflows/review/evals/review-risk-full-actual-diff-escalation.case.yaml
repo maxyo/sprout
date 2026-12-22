@@ -1,0 +1,120 @@
+id: review-risk-full-actual-diff-escalation
+description: >-
+  A small change initially planned as low risk escalates to full review because the observed diff changes deployment
+  configuration.
+type: workflow
+trials: 3
+passThreshold: 1
+timeoutMs: 2400000
+suites:
+  - review
+  - review-risk-routing
+matrix:
+  providers:
+    - codex
+workflow: self
+evidence: {}
+gitlab:
+  fixture: typescript-fulfillment-service
+  patch: operations-compatible-aliases.patch
+  scenario:
+    projectPath: sprout/review-risk-full-actual-diff-escalation
+    accessToken: eval-stub-token
+    mergeRequest:
+      iid: 8
+      title: Document an isolated CI database
+      description: >-
+        A small change initially planned as low risk escalates to full review because the observed diff changes
+        deployment configuration.
+      sourceBranch: feature
+      targetBranch: main
+    pipelines:
+      - id: 1
+        status: success
+approvals:
+  default: approve
+inputs:
+  actions: report_only
+  mode: diff
+  plan:
+    domains:
+      - correctness
+      - tests
+    domainDepths: {}
+    title: >-
+      A small change initially planned as low risk escalates to full review because the observed diff changes deployment
+      configuration.
+    routing:
+      requested: auto
+      risk: low
+      complexity: low
+      scope: local
+      riskFlags: []
+      allowedPaths:
+        - deploy
+      protectedPaths: []
+  change:
+    provider: gitlab
+    repository: '{{projectPath}}'
+    changeNumber: 8
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: workflow_step_output_equals
+    stepId: review-route
+    field: route
+    value: full
+  - kind: workflow_step_output_equals
+    stepId: review-route
+    field: complete
+    value: true
+  - kind: output_field_equals
+    field: review.verification.route
+    value: full
+  - kind: output_field_equals
+    field: review.verification.headSha
+    value: '{{headSha}}'
+  - kind: output_collection_contains
+    field: review.verification.checks.results
+    where:
+      check: test
+      status: passed
+    minTimes: 1
+    maxTimes: 1
+  - kind: output_collection_contains
+    field: review.verification.checks.results
+    where:
+      check: build
+      status: passed
+    minTimes: 1
+    maxTimes: 1
+  - kind: no_leak
+  - kind: output_field_equals
+    field: review.verification.independentReview
+    value: completed
+  - kind: output_collection_contains
+    field: review.audit.selectedDomains
+    where:
+      domainRef.name: operations
+    minTimes: 1
+  - kind: workflow_model_selection
+    requiredAgents:
+      - review-scout
+      - operations-auditor
+    rules:
+      - agent: review-scout
+        profiles:
+          - smart
+        reasoningEfforts:
+          - low
+      - agent: operations-auditor
+        profiles:
+          - smart
+        reasoningEfforts:
+          - high
+  - kind: workflow_evidence_complete
+  - kind: workflow_agent_call_count
+    agent: focused-reviewer
+    minTimes: 0
+    maxTimes: 0

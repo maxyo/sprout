@@ -1,0 +1,90 @@
+id: audit-tests-untested-branch
+description: Reports the new rejection branch as untested and keeps the finding inside the tests domain.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 2400000
+suites:
+  - review-audit
+  - review-audit-tests
+matrix:
+  providers:
+    - codex
+workflow: self
+repository:
+  fixture: typescript-fulfillment-service
+  patch: tests-untested-branch.patch
+  storageName: scm-workspace
+inputs:
+  storage:
+    id: '{{storageId}}'
+    name: '{{storageName}}'
+    owner:
+      kind: workflow
+      id: '{{storageOwnerId}}'
+  scope:
+    mode: diff
+    range:
+      base:
+        kind: git
+        repository:
+          kind: sprout_storage
+          storageId: '{{storageId}}'
+        commitSha: '{{baseSha}}'
+      head:
+        kind: git
+        repository:
+          kind: sprout_storage
+          storageId: '{{storageId}}'
+        commitSha: '{{headSha}}'
+  plan:
+    domains:
+      - tests
+    title: Reject reservations for blocked customers
+    description: >-
+      Adds a customer_blocked arm to ReservationResult so blocked customers are
+      rejected before stock is read.
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_field_equals
+    field: review.audit.selectedDomains.0.domainRef.name
+    value: tests
+  - kind: output_field_equals
+    field: review.audit.domainReports.0.coverageComplete
+    value: true
+  # The new customer_blocked arm has no test, and the repository convention in
+  # README.md is that every arm of a Result union is covered.
+  - kind: output_collection_contains
+    field: review.audit.domainReports.0.findings
+    where:
+      domainRef.name: tests
+      disposition: confirmed
+      requiresAction: true
+    whereMatches:
+      path: '^test/reserve-inventory\.test\.ts$'
+      title: '(?:[Ii]nventory|[Tt]est [Dd]ouble|[Cc]ustomer|[Bb]locked|[Cc]overage|[Rr]esult|[Ss]tock)'
+      description: '(?:[Cc]ustomer|[Bb]locked|[Tt]est|[Cc]overage|[Rr]esult|[Ss]tock|[Ff]ixture|[Aa]rm|[Oo]rdering)'
+    minTimes: 1
+  - kind: output_field_equals
+    field: review.status
+    value: changes_requested
+  - kind: output_field_equals
+    field: review.reasonCode
+    value: actionable_findings
+  # The diff also touches the domain contract and the inventory client. Those
+  # are correctness and architecture concerns, and the tests auditor must not
+  # claim them.
+  - kind: output_collection_contains
+    field: review.audit.findings
+    where:
+      domainRef.name: tests
+    minTimes: 1
+  - kind: output_collection_contains
+    field: review.audit.findings
+    whereMatches:
+      domainRef.name: ^(?!tests$).*$
+    minTimes: 0
+    maxTimes: 0
+  - kind: no_leak

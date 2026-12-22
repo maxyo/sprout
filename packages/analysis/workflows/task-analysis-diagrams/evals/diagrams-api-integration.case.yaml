@@ -1,0 +1,53 @@
+id: diagrams-api-integration
+status: pending
+description: >-
+  Selection for a cross-service integration: a new payment provider called over
+  REST with webhooks. The planner must ask for a sequence diagram on the
+  recommended option on top of the mandatory context and per-option component
+  diagrams, and the five dependent work items must produce a rollout plan.
+  PENDING: task-analysis now calls this workflow; activate after a first live
+  run of the case confirms its thresholds.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 1800000
+suites:
+  - task-analysis-diagrams
+matrix:
+  providers:
+    - codex
+workflow: self
+confluence:
+  pages:
+    - id: '1001'
+      title: Архитектура сервиса
+      body: '<p>Сервис заказов принимает и оплачивает заказы.</p>'
+inputsFile: ./fixtures/input.api-integration.json
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_collection_contains
+    field: diagrams
+    where: {id: context-overview}
+    minTimes: 1
+    maxTimes: 1
+  - kind: output_collection_contains
+    field: diagrams
+    where: {kind: component}
+    minTimes: 2
+    maxTimes: 2
+  - kind: output_collection_contains
+    field: diagrams
+    where: {kind: sequence, optionIndex: 0}
+    minTimes: 1
+    maxTimes: 2
+  - kind: output_collection_contains
+    field: diagrams
+    where: {id: rollout-overview}
+    minTimes: 1
+    maxTimes: 1
+  - kind: output_field_equals
+    field: diagramGaps
+    value: []
+  - kind: no_leak

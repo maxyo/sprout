@@ -1,0 +1,70 @@
+{
+  "task": {
+    "key": "sprout:eval-documentation-tiebreak",
+    "title": "Document the billing worker rollback procedure",
+    "description": "Write operator instructions for rolling back the billing worker only. Do not change deployment scripts, manifests, or runtime configuration.",
+    "target": null,
+    "acceptanceCriteria": [
+      {
+        "id": "c491850f-a9c0-46f8-8b48-fdee4e07da4e",
+        "description": "Operators can follow the document to roll back the billing worker.",
+        "verification": "Review the procedure and confirm every rollback step is documented."
+      }
+    ],
+    "requirements": [
+      {
+        "id": "99c5e851-da4f-4fab-8fac-f9b664eeb39a",
+        "text": "Keep the scope limited to the billing worker documentation set."
+      }
+    ],
+    "constraints": [
+      {
+        "id": "a1299446-0547-40f1-8b95-fcb4b5c91c09",
+        "text": "No runtime or deployment configuration changes are part of this task."
+      }
+    ],
+    "decisions": [],
+    "dependencies": [],
+    "references": [],
+    "artifacts": [],
+    "openQuestions": []
+  },
+  "context": {
+    "coverage": {
+      "complete": true,
+      "missingRequiredSourceCount": 0,
+      "optionalOmittedSourceCount": 0,
+      "missingRequiredResolverCount": 0
+    },
+    "facts": [
+      {
+        "statement": "The requested outcome is explanatory material for operators, not an operational change.",
+        "evidenceIndices": [
+          0
+        ]
+      }
+    ],
+    "contradictions": [],
+    "evidenceCatalog": [
+      {
+        "evidenceIndex": 0,
+        "sourceKind": "human_principal",
+        "summary": "The task is to write rollback instructions without changing deployment behavior."
+      }
+    ]
+  },
+  "evidences": [
+    {
+      "id": "00000000-0000-4000-8000-0000000003fe",
+      "source": {
+        "kind": "human_principal",
+        "principal": {
+          "kind": "sprout_user",
+          "userId": "00000000-0000-4000-8000-000000000001"
+        }
+      },
+      "summary": "The task is to write rollback instructions without changing deployment behavior.",
+      "observedAt": "2026-07-28T10:00:00.000Z"
+    }
+  ]
+}

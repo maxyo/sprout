@@ -1,0 +1,14 @@
+schemaVersion: 2
+name: "@sprout/rabbitmq/rabbitmq-master"
+identity:
+  description: Специалист RabbitMQ — диагностика и полный Management API, изменения с подтверждением.
+llm:
+  profile: balanced
+runtime:
+  mode: direct
+tools:
+  - rabbitmq_read
+  - rabbitmq_request
+  - ask_user_form
+requiredIntegrations:
+  - rabbitmq

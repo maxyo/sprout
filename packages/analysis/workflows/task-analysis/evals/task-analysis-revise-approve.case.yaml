@@ -1,0 +1,62 @@
+id: task-analysis-revise-approve
+status: pending
+description: >-
+  Revise then approve: after the first publication the requester replies
+  «убери вариант с email, оставь только Telegram и добавь вариант через
+  outbox». The reviser revises, the page is republished as revision 2 with a
+  changelog, and the next reply «утверждаю» approves it without another
+  model call. Thread replies, in order: «хватит», the correction above,
+  «утверждаю».
+  PENDING: the eval runner cannot post replies to reply-mode question sets
+  in the launch thread yet, and the root gitlab alias needs a connection
+  although no repository is researched. Activate once both are scriptable.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 3600000
+suites:
+  - task-analysis
+matrix:
+  providers:
+    - codex
+workflow: self
+approvals:
+  default: approve
+confluence:
+  spaceKey: EVAL
+  pages:
+    - id: '2001'
+      title: Сервис заказов
+      body: >-
+        <p>Сервис заказов хранит заказ и его статус (created, paid, shipped,
+        delivered, cancelled) и публикует событие OrderStatusChanged в Kafka.
+        Контакты покупателя хранит сервис профилей.</p>
+jira:
+  project: SHOP
+  issues:
+    - key: SHOP-101
+      summary: Уведомления о статусе заказа в Telegram
+      description: >-
+        Покупатели просят уведомления о смене статуса заказа. Telegram-бот
+        магазина уже есть, но умеет только отвечать на команды.
+inputsFile: ./fixtures/input.order-notifications.json
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_field_equals
+    field: status
+    value: approved
+  - kind: output_field_equals
+    field: plan.revision
+    value: 2
+  - kind: output_collection_contains
+    field: revisions
+    where: {revision: 2}
+    minTimes: 1
+    maxTimes: 1
+  - kind: output_collection_contains
+    field: plan.options
+    whereMatches: {title: '[Oo]utbox'}
+    minTimes: 1
+  - kind: no_leak

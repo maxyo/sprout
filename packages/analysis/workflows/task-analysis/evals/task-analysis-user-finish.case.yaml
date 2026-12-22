@@ -1,0 +1,55 @@
+id: task-analysis-user-finish
+status: pending
+description: >-
+  User finish: the requester presses «Хватит, строй план» (the
+  __finish__ reply) on the first question. The interview ends with
+  endedBy user_finish, the unanswered points become open questions or
+  assumptions instead of invented decisions, and the page is still
+  published. Thread replies, in order: __finish__, «ок».
+  PENDING: the eval runner cannot post replies to reply-mode question sets
+  in the launch thread yet, and the root gitlab alias needs a connection
+  although no repository is researched. Activate once both are scriptable.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 3600000
+suites:
+  - task-analysis
+matrix:
+  providers:
+    - codex
+workflow: self
+approvals:
+  default: approve
+confluence:
+  spaceKey: EVAL
+  pages:
+    - id: '2001'
+      title: Сервис заказов
+      body: >-
+        <p>Сервис заказов хранит заказ и его статус (created, paid, shipped,
+        delivered, cancelled) и публикует событие OrderStatusChanged в Kafka.
+        Контакты покупателя хранит сервис профилей.</p>
+jira:
+  project: SHOP
+  issues:
+    - key: SHOP-101
+      summary: Уведомления о статусе заказа в Telegram
+      description: >-
+        Покупатели просят уведомления о смене статуса заказа. Telegram-бот
+        магазина уже есть, но умеет только отвечать на команды.
+inputsFile: ./fixtures/input.order-notifications.json
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_field_equals
+    field: status
+    value: approved
+  - kind: output_field_equals
+    field: plan.decisions
+    value: []
+  - kind: output_field_matches
+    field: pageUrl
+    pattern: ^https?://
+  - kind: no_leak

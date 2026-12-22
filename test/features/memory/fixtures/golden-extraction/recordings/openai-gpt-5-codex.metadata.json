@@ -1,0 +1,12 @@
+{
+  "origin": "hand_authored",
+  "formatVersion": 1,
+  "outputKind": "formation_wire",
+  "provider": "openai",
+  "model": "gpt-5-codex",
+  "curatorVersion": "memory-curator-v16",
+  "candidateContractVersion": 9,
+  "wireContractVersion": 3,
+  "memoryDefinitionDigest": "sha256:6f506a74c62ddd54730e2cac0c813d78e3d07df172b907555801046e503b3b59",
+  "contractDigest": "sha256:1a88aee384ecf0daa5ed57fe513855568123d13e6adbd45407bf117bb20b3ad7"
+}

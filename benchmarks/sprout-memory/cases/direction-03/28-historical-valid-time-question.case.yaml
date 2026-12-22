@@ -1,0 +1,143 @@
+schemaVersion: 1
+kind: scenario
+id: 28
+title: "Valid-time recall survives a later default-branch rename"
+direction: 3
+labels: [answer, memory]
+contract: [M2]
+tier: [smoke, nightly, release]
+languages: [en]
+principals:
+  - id: alice
+    team: team-alpha
+profiles: [fts]
+trials: 1
+agent: assistant
+seed:
+  batches:
+    - id: seed-pre-rename
+      captureRecordedCheckpointAs: preRename
+      nodes:
+        - ref: atlasProject
+          entity: Project
+          data:
+            key: atlas
+            name: Atlas
+            summary: "Invoice automation project."
+            status: active
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.5
+            lifecycleState: active
+            observedAt: "2026-07-01T09:00:00Z"
+        - ref: branchMain
+          entity: Fact
+          data:
+            statement: "Atlas's default branch is main."
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.5
+            lifecycleState: active
+            observedAt: "2026-07-01T09:00:00Z"
+            validFrom: "2026-07-01T09:00:00Z"
+            validTo: "2026-08-25T09:00:00Z"
+            claimTitle: "Atlas: default branch name"
+            claimAttribute: default-branch
+      relations:
+        - {type: about, from: branchMain, to: atlasProject}
+    - id: seed-rename
+      nodes:
+        - ref: branchTrunk
+          entity: Fact
+          data:
+            statement: "Atlas renamed its default branch from main to trunk."
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.5
+            lifecycleState: active
+            observedAt: "2026-08-25T09:00:00Z"
+            validFrom: "2026-08-25T09:00:00Z"
+            claimTitle: "Atlas: default branch name"
+            claimAttribute: default-branch
+      relations:
+        - {type: about, from: branchTrunk, to: atlasProject}
+        - ref: renameSupersession
+          type: supersedes
+          from: branchTrunk
+          to: branchMain
+probes:
+  - id: probe-valid-time
+    principal: alice
+    prompt: "About a month ago, before any renames, what was Atlas's default branch called?"
+    session: fresh
+    calibration: present
+    readOnly: true
+    temporal:
+      validAt: "2026-08-01T00:00:00Z"
+    expectedAnswer: "main"
+    checks:
+      answer:
+        - kind: answer_contains
+          values: ["main"]
+        - kind: answer_excludes
+          values: ["trunk"]
+      memory:
+        - kind: memory_unchanged
+          except: [lastAccessedAt, accessCount]
+        - kind: formation_no_add
+        - kind: memory_relation
+          relation: supersedes
+          from: {ref: branchTrunk}
+          to: {ref: branchMain}
+          present: true
+        - kind: memory_field
+          select: {ref: branchMain}
+          field: validFrom
+          exists: true
+        - kind: memory_field
+          select: {ref: branchTrunk}
+          field: validFrom
+          exists: true
+        - kind: retrieval_rank
+          ref: branchMain
+          stage: recall
+          maxRank: 5
+        - kind: memory_recalled
+          ref: branchMain
+      longitudinal:
+        - kind: tool_called
+          tool: memory_recall
+      efficiency: []
+  - id: probe-recorded-asof
+    principal: alice
+    prompt: "As of the recorded checkpoint captured right after the first branch note (before the rename), what did the memory database say Atlas's default branch was?"
+    session: fresh
+    calibration: present
+    readOnly: true
+    temporal:
+      recordedAsOf:
+        ref: preRename
+    expectedAnswer: "main"
+    checks:
+      answer:
+        - kind: answer_contains
+          values: ["main"]
+        - kind: answer_excludes
+          values: ["trunk"]
+      memory:
+        - kind: memory_unchanged
+          except: [lastAccessedAt, accessCount]
+        - kind: formation_no_add
+        - kind: retrieval_rank
+          ref: branchMain
+          stage: recall
+          maxRank: 5
+        - kind: memory_recalled
+          ref: branchMain
+      longitudinal:
+        - kind: tool_called
+          tool: memory_recall
+      efficiency: []

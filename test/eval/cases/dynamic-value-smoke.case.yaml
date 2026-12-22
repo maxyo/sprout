@@ -1,0 +1,44 @@
+id: dynamic-value-smoke
+description: Assistant asks workflow-master to author and run a minimal persisted dynamic workflow.
+type: dynamic_workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 300000
+suites: [dynamic-workflow-smoke]
+matrix:
+  providers: [codex]
+prompt: >-
+  Create and immediately run a new dynamic workflow using dslVersion: 3. Author steps as a named object
+  keyed by step id, with no id field inside any step body. The workflow must accept a required string input
+  named message and returns an object with exactly one required string property named echoed,
+  equal to the input message. Launch it with message "dynamic-eval-ok". This is read-only and
+  must not request approval. Do not use an existing catalog workflow.
+checks:
+  - {kind: envelope_success}
+  - {kind: workflow_outcome, status: completed}
+  - {kind: dynamic_tool_called, agent: assistant, tool: delegate_run, minTimes: 1, maxTimes: 1}
+  - {kind: dynamic_tool_called, agent: workflow-master, tool: validate_dynamic_workflow, minTimes: 1}
+  - {kind: dynamic_tool_called, agent: workflow-master, tool: create_dynamic_workflow, minTimes: 1, maxTimes: 1}
+  - {kind: dynamic_tool_called, agent: assistant, tool: run_workflow, minTimes: 1, maxTimes: 1}
+  - kind: dynamic_definition_contains
+    values: [dslVersion, message, echoed]
+  - {kind: dynamic_definition_field_equals, subject: {kind: workflow}, field: dslVersion, value: 3}
+  - {kind: dynamic_approval_count, subjectKind: dynamic_workflow_launch, exact: 0}
+  - {kind: dynamic_approval_count, subjectKind: workflow_action_set, exact: 0}
+  - {kind: output_field_equals, field: echoed, value: dynamic-eval-ok}
+  - {kind: no_leak}
+controls:
+  - id: different-message
+    inputs: {message: 'second independent message'}
+    checks:
+      - {kind: envelope_success}
+      - {kind: workflow_outcome, status: completed}
+      - {kind: output_field_equals, field: echoed, value: 'second independent message'}
+      - {kind: no_leak}
+  - id: empty-message
+    inputs: {message: ''}
+    checks:
+      - {kind: envelope_success}
+      - {kind: workflow_outcome, status: completed}
+      - {kind: output_field_equals, field: echoed, value: ''}
+      - {kind: no_leak}

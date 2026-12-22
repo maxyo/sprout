@@ -1,0 +1,113 @@
+id: review-risk-focused-single-reviewer
+description: A bounded medium-risk change receives one compact independent correctness/tests review and exact-head project checks.
+type: workflow
+trials: 3
+passThreshold: 1
+timeoutMs: 2400000
+suites:
+  - review
+  - review-risk-routing
+matrix:
+  providers:
+    - codex
+workflow: self
+evidence: {}
+gitlab:
+  fixture: typescript-fulfillment-service
+  patch: review-small-readme.patch
+  scenario:
+    projectPath: sprout/review-risk-focused-single-reviewer
+    accessToken: eval-stub-token
+    mergeRequest:
+      iid: 8
+      title: Clarify the documented test command
+      description: >-
+        A bounded medium-risk change receives one compact independent correctness/tests review and exact-head project
+        checks.
+      sourceBranch: feature
+      targetBranch: main
+    pipelines:
+      - id: 1
+        status: success
+approvals:
+  default: approve
+inputs:
+  actions: report_only
+  mode: diff
+  plan:
+    domains:
+      - correctness
+      - tests
+    domainDepths: {}
+    title: >-
+      A bounded medium-risk change receives one compact independent correctness/tests review and exact-head project
+      checks.
+    routing:
+      requested: auto
+      risk: medium
+      complexity: low
+      scope: local
+      riskFlags: []
+      allowedPaths:
+        - README.md
+      protectedPaths: []
+  change:
+    provider: gitlab
+    repository: '{{projectPath}}'
+    changeNumber: 8
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: workflow_step_output_equals
+    stepId: review-route
+    field: route
+    value: focused
+  - kind: workflow_step_output_equals
+    stepId: review-route
+    field: complete
+    value: true
+  - kind: output_field_equals
+    field: review.verification.route
+    value: focused
+  - kind: output_field_equals
+    field: review.verification.headSha
+    value: '{{headSha}}'
+  - kind: output_collection_contains
+    field: review.verification.checks.results
+    where:
+      check: test
+      status: passed
+    minTimes: 1
+    maxTimes: 1
+  - kind: output_collection_contains
+    field: review.verification.checks.results
+    where:
+      check: build
+      status: passed
+    minTimes: 1
+    maxTimes: 1
+  - kind: no_leak
+  - kind: output_field_equals
+    field: review.status
+    value: approved
+  - kind: output_field_equals
+    field: review.verification.independentReview
+    value: completed
+  - kind: workflow_model_selection
+    requiredAgents:
+      - focused-reviewer
+    rules:
+      - agent: focused-reviewer
+        profiles:
+          - balanced
+        reasoningEfforts:
+          - medium
+  - kind: workflow_evidence_complete
+  - kind: workflow_agent_call_count
+    minTimes: 1
+    maxTimes: 1
+  - kind: workflow_agent_call_count
+    agent: focused-reviewer
+    minTimes: 1
+    maxTimes: 1

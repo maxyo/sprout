@@ -1,0 +1,28 @@
+dslVersion: 3
+name: fixture.literal-branch
+inputSchema: sprout://contracts/fixture-literal-branch-input
+outputSchema: sprout://contracts/fixture-literal-branch-output
+steps:
+  mode:
+    value: ${inputs.mode}
+  choose:
+    branch:
+      value: ${steps.mode.output}
+      allowedValues:
+        - publish
+        - skip
+      cases:
+        - value: publish
+          target:
+            step: publish
+        - value: skip
+          target:
+            workflow: fixture.record-skip
+            with:
+              reason: ${inputs.reason}
+  publish:
+    value:
+      selected: publish
+returns:
+  selectedMode: ${steps.mode.output}
+  publication: ${steps.publish.output}

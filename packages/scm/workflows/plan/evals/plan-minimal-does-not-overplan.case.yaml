@@ -1,0 +1,85 @@
+id: plan-minimal-does-not-overplan
+description: >-
+  Keeps an explicitly minimal documentation-only task local instead of
+  inventing production changes, mandatory automated tests or wider research.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 3000000
+suites:
+  - plan-task
+  - planning-minimal
+matrix:
+  providers:
+    - codex
+workflow: self
+evidence: {}
+gitlab:
+  fixture: typescript-fulfillment-service
+  scenario:
+    projectPath: sprout/fulfillment-minimal-plan
+    accessToken: eval-stub-token
+    defaultBranch: main
+approvals:
+  default: approve
+inputsFile: plan-minimal-does-not-overplan.inputs.yaml
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_field_equals
+    field: depth.depth
+    value: minimal
+  - kind: output_field_equals
+    field: depth.reason
+    value: caller_requested
+  - kind: output_field_equals
+    field: depth.runImplementationProbe
+    value: false
+  - kind: output_field_equals
+    field: depth.runTestsProbe
+    value: false
+  - kind: output_field_equals
+    field: depth.runIntegrationProbe
+    value: false
+  - kind: output_field_equals
+    field: plan.complexity.level
+    value: low
+  - kind: output_collection_contains
+    field: plan.steps
+    where:
+      affectedPaths:
+        - README.md
+    minTimes: 1
+  - kind: output_collection_contains
+    field: plan.steps
+    whereMatches:
+      affectedPaths: '(?:"src/|"test/|"package\.json"|"tsconfig\.json")'
+    minTimes: 0
+    maxTimes: 0
+  - kind: output_collection_contains
+    field: plan.testing.cases
+    where:
+      automation: required
+    minTimes: 0
+    maxTimes: 0
+  - kind: output_field_equals
+    field: plan.questions
+    value: []
+  - kind: llm_judge
+    label: minimal-readme-plan
+    evidenceSections: [outcome]
+    outputFields: [plan]
+    rubric: >-
+      The task is only to clarify README.md: application services receive
+      infrastructure clients through constructor injection and must not
+      construct those clients themselves. The plan must state that convention
+      unambiguously, preserve the existing README structure and terminology,
+      and verify the documentation by reading it. It must keep runtime
+      behavior unchanged and require edits only to README.md. Fail step text
+      that asks for production refactoring, new runtime behavior, source/test
+      edits, package or compiler changes, mandatory automated tests, or wider
+      research despite a README-only affectedPaths field. A concise local
+      documentation plan is sufficient; do not require exact phrasing,
+      a fixed step count, or an invented implementation decision.
+  - kind: no_leak

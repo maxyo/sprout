@@ -1,0 +1,88 @@
+dslVersion: 3
+name: review-change-round
+entrypoint: false
+description: Verifies a change with the selected review route, repairing the previous actionable verdict within its approved scope.
+goal: Accept a verified change or return exact unresolved findings after a bounded repair.
+integrations: { source: gitlab }
+inputSchema: sprout://contracts/scm-review-round-input
+outputSchema: sprout://contracts/scm-review-round-state
+steps:
+  repair:
+    workflow: patch
+    onFailure: return
+    execution: persistedChild
+    when: >-
+      ${inputs.previous.review !== null && inputs.previous.review.nextAction === "repair" && inputs.previous.attempt < 3
+        && (inputs.previous.review.audit.findings.some(finding => finding.requiresAction && finding.disposition !== "refuted")
+          || inputs.previous.review.testPlanCoverage.missingImplementationCaseIds.length > 0)}
+    with:
+      change: ${inputs.change}
+      expectedHeadSha: ${requirePresent(inputs.previous.review, "A repair requires a review.").reviewedRevision.commitSha}
+      instructions: Resolve the independent findings and missing test cases supplied in repairContext.
+      authorityMode: exact
+      allowedPaths: "${requireMaxSize(distinctBy(flattenOne(inputs.plan.steps.map((step) => (step.affectedPaths))), (path) => (path)), 500)}"
+      protectedPaths: ${inputs.protectedPaths}
+      repairContext:
+        task: ${inputs.task}
+        plan: ${inputs.plan}
+        review: ${requirePresent(inputs.previous.review, "A repair requires an independent review.")}
+  audit-plan:
+    with:
+      plan: ${inputs.plan}
+      auditPlan: ${inputs.auditPlan}
+      reviewMode: ${inputs.reviewMode}
+      previous: ${inputs.previous.review}
+      protectedPaths: ${inputs.protectedPaths}
+    code: |
+      const plan = inputs.plan;
+      const critical = inputs.previous?.audit.findings.some(finding => finding.severity === "critical") ?? false;
+      const risk = plan.risks.some(risk => risk.exposure === "high") || plan.approval.profile.criticality === "high"
+        ? "high" : plan.risks.some(risk => risk.exposure === "medium") || plan.approval.profile.criticality === "medium" ? "medium" : "low";
+      return {...inputs.auditPlan, executionMode: critical || inputs.reviewMode === "full" ? "full" : "compact",
+        routing: {requested: critical || inputs.reviewMode === "full" ? "full" : "auto", risk,
+          complexity: plan.complexity.level, scope: plan.approval.profile.scope,
+          riskFlags: plan.risks.map(risk => risk.flag ?? risk.customFlag ?? "unknown_risk"),
+          allowedPaths: [...new Set(plan.steps.flatMap(step => step.affectedPaths))], protectedPaths: inputs.protectedPaths}};
+    outputSchema: sprout://contracts/audit-plan-request
+  audit:
+    workflow: review
+    onFailure: return
+    execution: persistedChild
+    when: "${((((inputs.previous.review == null) || ((inputs.previous.ci?.status ?? \"\") === \"retried\")) || memberOf((inputs.previous.review?.nextAction ?? \"\"), [\"retry_review\", \"rerun_audit\"])) || ((steps.repair.output?.status ?? \"\") === \"applied\"))}"
+    with:
+      change: ${inputs.change}
+      mode: diff
+      actions: report_only
+      skipLocalChecks: >-
+        ${requireMaxSize((steps.repair.output?.checks ?? inputs.previous.checks)?.results.flatMap(check => check.status === "skipped"
+          ? [{check: check.check, reason: check.outputTail}] : []) ?? [], 4)}
+      plan: >-
+        ${mergeShallow(steps["audit-plan"].output, ((inputs.previous.review == null) ? ({}) : ({"followUp": ({"previousHeadSha": requirePresent(inputs.previous.review.reviewedRevision.commitSha, "Previous review SHA is missing."), "findings": requireMaxSize(inputs.previous.review.audit.findings.filter((finding) => ((finding.requiresAction || (finding.disposition === "uncertain")))).map((finding) => (({"title": finding.title, "description": finding.description}))), 144)})})))}
+  ci:
+    workflow: verify-change-ci
+    execution: persistedChild
+    onFailure: return
+    when: "${((steps.audit.output?.review?.status ?? \"\") === \"approved\")}"
+    with:
+      change: ${inputs.change}
+      review: ${requirePresent(requirePresent(steps.audit.output, "Independent review is missing.").review, "The review result is missing.")}
+      expectedHeadSha: ${requirePresent(requirePresent(requirePresent(steps.audit.output, "Independent review is missing.").review, "The review result is missing.").reviewedRevision.commitSha, "The reviewed commit is missing.")}
+      task: ${inputs.task}
+      plan: ${inputs.plan}
+      protectedPaths: ${inputs.protectedPaths}
+      allowRepair: "${(inputs.previous.attempt < 2)}"
+      allowInfrastructureRetry: "${(!inputs.previous.infrastructureRetryUsed)}"
+returns:
+  review: >-
+    ${(((steps.ci.output?.status ?? "") === "patched") ? null : (steps.audit.output?.review ?? inputs.previous.review))}
+  patch: "${(steps.ci.output?.patch ?? (steps.repair.output ?? inputs.previous.patch))}"
+  repairFailure: >-
+    ${((steps.repair.outcome.failure == null) ? (steps.ci.output?.repairFailure ?? null) : ({"code": truncateUtf8(steps.repair.outcome.failure.code, 256, "…"), "message": (contains(steps.repair.outcome.failure.message, "Selected model is at capacity") ? "Selected model is at capacity. Please try a different model." : truncateUtf8(steps.repair.outcome.failure.message, 4000, "\nSee the run report for the full failure."))}))}
+  ci: "${(steps.ci.output ?? null)}"
+  infrastructureRetryUsed: "${(inputs.previous.infrastructureRetryUsed || ((steps.ci.output?.status ?? \"\") === \"retried\"))}"
+  checks: "${(steps.ci.output?.patch?.checks ?? (steps.repair.output?.checks ?? inputs.previous.checks))}"
+  attempt: >-
+    ${((inputs.previous.attempt === 0) ? 1 : ((inputs.previous.attempt === 1) ? 2 : 3))}
+  accepted: "${(((steps.audit.output?.review?.status ?? \"\") === \"approved\") && ((steps.ci.output?.status ?? \"\") === \"passed\"))}"
+  stop: >-
+    ${(((inputs.previous.attempt >= 2) || ((steps.ci.output?.status ?? "") === "blocked")) || ((((steps.ci.output?.status ?? "") !== "patched") && ((steps.ci.output?.status ?? "") !== "retried")) && ((steps.audit.output == null) || (!memberOf((steps.audit.output?.review?.nextAction ?? ""), ["repair", "retry_review", "rerun_audit"])))))}

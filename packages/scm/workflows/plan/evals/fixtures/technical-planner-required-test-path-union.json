@@ -1,0 +1,78 @@
+{
+  "summary": "Log inventory rejection reasons without changing reservation behavior.",
+  "approach": "Add a bounded rejection log at the existing rejection branch in ReserveInventory and extend the focused unit test to capture the logger while preserving the existing InventoryClient boundary.",
+  "complexityLevel": "low",
+  "complexityFactors": [
+    {
+      "dimension": "change_surface",
+      "level": "low",
+      "rationale": "The change is a local application-service diagnostic with one focused test extension.",
+      "stepIndices": [0]
+    }
+  ],
+  "steps": [
+    {
+      "title": "Log inventory rejection reason and test it",
+      "description": "Add a bounded rejection log at the existing order_empty branch in ReserveInventory and extend the focused test to capture the exact reason while preserving existing behavior.",
+      "dependsOnIndices": [],
+      "affectedPaths": [
+        "src/application/reserve-inventory.ts"
+      ],
+      "acceptanceCriterionIds": [
+        "9b5b5e5a-4cc4-41c4-9759-8fb2efcb1971"
+      ]
+    }
+  ],
+  "riskAssessment": "The diagnostic could be omitted from a rejection branch or alter the existing rejection behavior.",
+  "risks": [
+    {
+      "flag": null,
+      "customFlag": "eval:rejection-log-regression",
+      "description": "An inventory rejection may remain unobservable in application logs.",
+      "likelihood": "low",
+      "impact": "low",
+      "mitigation": "The focused test captures the logger and asserts the order_empty reason.",
+      "stepIndices": [0],
+      "auditDomainRefs": [
+        {"kind": "standard", "domain": "tests"}
+      ]
+    }
+  ],
+  "testStrategy": "Extend one focused unit test with a logger spy and keep the existing reservation tests green.",
+  "testCases": [
+    {
+      "title": "Inventory rejection logs its reason",
+      "level": "unit",
+      "objective": "Prove an inventory rejection records its order_empty reason.",
+      "acceptanceCriterionIds": [
+        "9b5b5e5a-4cc4-41c4-9759-8fb2efcb1971"
+      ],
+      "riskIndices": [0],
+      "affectedPaths": [
+        "test/reserve-inventory.test.ts"
+      ],
+      "stepIndices": [0],
+      "procedure": "Spy on the application logger, execute the existing zero-quantity order path, and assert the order_empty rejection reason was logged.",
+      "expectedResult": "The focused test observes one bounded log entry naming order_empty and the existing rejection result remains unchanged.",
+      "automation": "required",
+      "manualRationale": ""
+    }
+  ],
+  "rolloutStrategy": "direct",
+  "rolloutSteps": [],
+  "rollback": "Revert the change commit.",
+  "readinessDepth": "standard",
+  "auditFocus": [
+    {
+      "domainRef": {"kind": "standard", "domain": "correctness"},
+      "depth": "standard",
+      "reason": "Verify the rejection diagnostic is emitted without changing the result."
+    },
+    {
+      "domainRef": {"kind": "standard", "domain": "tests"},
+      "depth": "standard",
+      "reason": "Verify the rejection reason has executable focused coverage."
+    }
+  ],
+  "questions": []
+}

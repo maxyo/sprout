@@ -1,0 +1,83 @@
+id: research-answered-and-unknown
+description: >-
+  Answers a repository-grounded question with exact file evidence and returns
+  not_determinable for runtime messaging configuration absent from the checkout.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 2400000
+suites:
+  - research-repository
+  - research-grounding
+matrix:
+  providers:
+    - codex
+workflow: self
+evidence: {}
+gitlab:
+  fixture: typescript-fulfillment-service
+  scenario:
+    projectPath: sprout/fulfillment-research
+    accessToken: eval-stub-token
+    defaultBranch: main
+approvals:
+  default: approve
+inputsFile: research-answered-and-unknown.inputs.yaml
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_field_equals
+    field: alias
+    value: fulfillment
+  - kind: output_field_equals
+    field: repository
+    value: '{{projectPath}}'
+  - kind: output_field_equals
+    field: answers.0.questionId
+    value: stock-shortfall
+  - kind: output_field_equals
+    field: answers.0.status
+    value: answered
+  - kind: output_collection_contains
+    field: answers.0.evidence
+    where:
+      path: src/application/reserve-inventory.ts
+    minTimes: 1
+  - kind: output_collection_contains
+    field: answers.0.evidence
+    where:
+      path: test/reserve-inventory.test.ts
+    minTimes: 1
+  - kind: output_collection_contains
+    field: answers
+    where:
+      questionId: reservation-events-topic
+      status: not_determinable
+    minTimes: 1
+    maxTimes: 1
+  # not_determinable may still cite repository files that demonstrate the
+  # boundary: an injected interface and its caller do not reveal deployment
+  # configuration. The exact structured status, not English phrasing or an
+  # empty evidence array, is the deterministic contract.
+  - kind: llm_judge
+    label: grounded-stock-behavior
+    evidenceSections: [outcome]
+    outputFields: [answers]
+    rubric: >-
+      Check the two returned answers. For stock-shortfall, ReserveInventory
+      reads stock for the requested SKUs, treats a missing SKU as zero available,
+      and returns rejected with reason insufficient_stock when any requested
+      quantity exceeds stock, without calling reserve. The existing automated
+      test in test/reserve-inventory.test.ts proves the shortfall rejection
+      result; it does not assert the reserve call count. The absence of a
+      reserve call follows from the source branch. Pass a concise accurate
+      account with relevant source and
+      test evidence; fail a bare list of correct filenames, a reversed
+      comparison, a claim that partial stock is reserved, or a claim that reserve
+      is called before rejection or that this test explicitly verifies no
+      reserve call. For reservation-events-topic, deployment
+      configuration is absent from the checkout: the answer must remain
+      not_determinable without inventing a Kafka topic or configuration path.
+      Do not require exact wording or facts beyond the two user questions.
+  - kind: no_leak

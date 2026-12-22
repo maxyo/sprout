@@ -1,0 +1,111 @@
+id: review-risk-automated-small-local
+description: >-
+  A complete two-line local documentation change uses exact-head project checks and records a policy skip without model
+  review.
+type: workflow
+trials: 3
+passThreshold: 1
+timeoutMs: 2400000
+suites:
+  - review
+  - review-risk-routing
+matrix:
+  providers:
+    - codex
+workflow: self
+evidence: {}
+gitlab:
+  fixture: typescript-fulfillment-service
+  patch: review-small-readme.patch
+  scenario:
+    projectPath: sprout/review-risk-automated-small-local
+    accessToken: eval-stub-token
+    mergeRequest:
+      iid: 8
+      title: Clarify the documented test command
+      description: >-
+        A complete two-line local documentation change uses exact-head project checks and records a policy skip without
+        model review.
+      sourceBranch: feature
+      targetBranch: main
+    pipelines:
+      - id: 1
+        status: success
+approvals:
+  default: approve
+inputs:
+  actions: report_only
+  mode: diff
+  plan:
+    domains:
+      - correctness
+      - tests
+    domainDepths: {}
+    title: >-
+      A complete two-line local documentation change uses exact-head project checks and records a policy skip without
+      model review.
+    routing:
+      requested: auto
+      risk: low
+      complexity: low
+      scope: local
+      riskFlags: []
+      allowedPaths:
+        - README.md
+      protectedPaths: []
+  change:
+    provider: gitlab
+    repository: '{{projectPath}}'
+    changeNumber: 8
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: workflow_step_output_equals
+    stepId: review-route
+    field: route
+    value: automated
+  - kind: workflow_step_output_equals
+    stepId: review-route
+    field: complete
+    value: true
+  - kind: output_field_equals
+    field: review.verification.route
+    value: automated
+  - kind: output_field_equals
+    field: review.verification.headSha
+    value: '{{headSha}}'
+  - kind: output_collection_contains
+    field: review.verification.checks.results
+    where:
+      check: test
+      status: passed
+    minTimes: 1
+    maxTimes: 1
+  - kind: output_collection_contains
+    field: review.verification.checks.results
+    where:
+      check: build
+      status: passed
+    minTimes: 1
+    maxTimes: 1
+  - kind: no_leak
+  - kind: output_field_equals
+    field: review.status
+    value: approved
+  - kind: output_field_equals
+    field: review.reasonCode
+    value: automated_checks_passed
+  - kind: output_field_equals
+    field: review.verification.independentReview
+    value: policy_skipped
+  - kind: output_field_equals
+    field: review.audit.domainReports
+    value: []
+  - kind: output_field_equals
+    field: review.audit.evidences
+    value: []
+  - kind: workflow_evidence_complete
+  - kind: workflow_agent_call_count
+    minTimes: 0
+    maxTimes: 0

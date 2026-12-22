@@ -1,0 +1,106 @@
+id: jira-plan-light-path-exempt
+description: >-
+  A small local low-risk ticket is planned on the light path and published
+  without a second model pass, and the block says so.
+
+  WHY THE EXEMPTION IS PUBLISHED, NOT IMPLIED. `plan.approval.status: exempt`
+  means nobody reviewed the plan. A reader who cannot see that, and cannot see
+  the classification that granted it, has no way to judge the skip — so the
+  rendered block states the exemption together with scope, criticality and
+  confidence.
+
+  WHAT THIS PINS. `review: never` waives the gate, so `review-plan` must not run
+  at all and the plan's decision must carry `review: null`. `researchDepth: minimal`
+  takes the light planning path, so no scout and no probes run either. The
+  ticket still gets a plan and the plan still gets published: a waived review is
+  not a refusal.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 3000000
+suites:
+  - jira-plan
+matrix:
+  providers: [codex]
+workflow: self
+gitlab:
+  fixture: typescript-fulfillment-service
+  scenario:
+    projectPath: sprout/fulfillment-jira-light
+    accessToken: eval-stub-token
+    defaultBranch: main
+jira:
+  project: FUL
+  issues:
+    - key: FUL-502
+      summary: Log the reservation rejection reason
+      description: >-
+        When a reservation is rejected the log line should name the reason. One
+        local change in the fulfillment service, no contract change.
+# `jira-plan-task` binds a Confluence alias at its root, so a run needs the
+# connection even when the ticket links no page and intake reads nothing.
+confluence:
+  spaceKey: FUL
+  pages:
+    - id: '9002'
+      title: Fulfillment logging conventions
+      body: Rejection log lines name the reason as a stable snake_case code.
+      bodyFormat: plain
+approvals:
+  default: approve
+inputs:
+  issueKey: FUL-502
+  repository: sprout/fulfillment-jira-light
+  baseRef: main
+  requireAcceptanceCriteria: false
+  researchDepth: minimal
+  review: never
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_field_equals
+    field: status
+    value: published
+  - kind: output_field_equals
+    field: reasonCode
+    value: plan_published
+  # "exempt" is the only status reachable without a reviewer, and it is what
+  # admits the plan here.
+  - kind: output_field_equals
+    field: plan.approval.status
+    value: exempt
+  # An exempt decision must not embed a review, and the review step must not
+  # have run to produce one.
+  - kind: output_field_equals
+    field: plan.approval.review
+    value: null
+  # The block states the exemption together with the whole classification that
+  # granted it. The three dimensions are asserted as stated, not as valued: which
+  # criticality a model reads out of a ticket is its judgement, but a block that
+  # names the exemption without naming what granted it is a defect.
+  - kind: jira_stub_issue_description_contains
+    issueKey: FUL-502
+    pattern: >-
+      exempt from independent review \(scope \w+, criticality \w+,
+      confidence \w+\)
+  # And the decision itself carries the classification the block quotes.
+  - kind: output_field_matches
+    field: plan.approval.profile.criticality
+    pattern: '^(low|medium|high|critical)$'
+  - kind: output_field_equals
+    field: plan.approval.profile.scope
+    value: local
+  - kind: jira_stub_issue_description_contains
+    issueKey: FUL-502
+    pattern: 'reviewed and approved'
+    expected: false
+  - kind: jira_stub_mutation_count
+    mutation: description_upsert
+    exact: 1
+  # The plan is stored beside the block as the machine-readable property, once:
+  # publication without storage is a plan the next run cannot reuse.
+  - kind: jira_stub_mutation_count
+    mutation: property
+    exact: 1
+  - kind: no_leak

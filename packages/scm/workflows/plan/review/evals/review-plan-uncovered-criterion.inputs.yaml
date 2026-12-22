@@ -1,0 +1,149 @@
+# The reviewer judges the planner's draft, so cross-references are draft
+# indices and no identifier exists yet: the deterministic projection into a
+# technical plan runs after planning has settled, not before the review.
+task:
+  key: eval:review-plan-uncovered-criterion
+  title: Reject blocked customers before reading inventory
+  description: Add a blocked-customer rejection before inventory access while preserving the
+    current behavior for unblocked customers.
+  target: null
+  acceptanceCriteria:
+  - id: 49f07f9c-9a74-4fd4-8f52-ee4167f44ff1
+    description: A blocked customer is rejected before stock is read or a reservation is created.
+    verification: A focused unit test proves the result and absence of inventory calls.
+  - id: c8df468f-c28b-413f-9464-a974ee6ffd77
+    description: Unblocked customers retain all existing reservation outcomes.
+    verification: Existing success, empty-order and insufficient-stock cases remain covered
+      and green.
+  requirements:
+  - id: f86c1583-64f8-4fda-819a-84867574b79e
+    text: Keep InventoryClient injected through the existing constructor boundary.
+  constraints: []
+  decisions: []
+  dependencies: []
+  references: []
+  artifacts: []
+  openQuestions: []
+draft:
+  summary: Add a blocked-customer result before stock access.
+  approach: Extend the injected inventory boundary with a blocked-customer lookup, extend
+    ReservationResult and return customer_blocked before readStock.
+  complexityLevel: high
+  complexityFactors:
+  - dimension: change_surface
+    level: high
+    rationale: The change crosses an application service, domain result and infrastructure
+      boundary.
+    stepIndices:
+    - 0
+  steps:
+  - title: Add blocked-customer rejection
+    description: Add the new result arm and injected lookup, then reject blocked customers
+      before reading or reserving stock.
+    dependsOnIndices: []
+    affectedPaths:
+    - src/application/reserve-inventory.ts
+    - src/domain/order.ts
+    - src/infrastructure/inventory-client.ts
+    - test/reserve-inventory.test.ts
+    acceptanceCriterionIds:
+    - 49f07f9c-9a74-4fd4-8f52-ee4167f44ff1
+  riskAssessment: The main risk is accidentally touching inventory before the rejection decision.
+  risks:
+  - flag: null
+    customFlag: blocked-customer-ordering
+    description: Stock could be read before the blocked-customer decision.
+    likelihood: medium
+    impact: medium
+    mitigation: Add a focused test whose inventory methods fail when called.
+    stepIndices:
+    - 0
+    auditDomainRefs:
+    - kind: standard
+      domain: correctness
+    - kind: standard
+      domain: tests
+  testStrategy: Prove only the new blocked-customer branch with a focused unit test.
+  testCases:
+  - title: Blocked customer avoids inventory access
+    level: unit
+    objective: Prove the new blocked-customer behavior and ordering.
+    acceptanceCriterionIds:
+    - 49f07f9c-9a74-4fd4-8f52-ee4167f44ff1
+    riskIndices:
+    - 0
+    affectedPaths:
+    - test/reserve-inventory.test.ts
+    stepIndices:
+    - 0
+    procedure: Execute a blocked order with inventory methods that fail if called.
+    expectedResult: customer_blocked is returned and no inventory method runs.
+    automation: required
+    manualRationale: ''
+  rolloutStrategy: direct
+  rolloutSteps: []
+  rollback: Revert the feature commit.
+  readinessDepth: thorough
+  auditFocus:
+  - domainRef:
+      kind: standard
+      domain: correctness
+    depth: deep
+    reason: The rejection must precede every inventory operation.
+  - domainRef:
+      kind: standard
+      domain: tests
+    depth: deep
+    reason: The new result arm requires focused automated coverage.
+  questions: []
+orientation: null
+depth: null
+repositories:
+- alias: primary
+  role: primary
+  repository: eval/typescript-fulfillment-service
+  baseRef: null
+  purpose: Repository containing the reservation behavior reviewed by this plan.
+  evidence: []
+  checkout:
+    storage:
+      id: '{{storageId}}'
+      name: '{{storageName}}'
+      owner:
+        kind: workflow
+        id: '{{storageOwnerId}}'
+    path: .
+    repository:
+      provider: gitlab
+      externalId: eval/typescript-fulfillment-service
+      path: eval/typescript-fulfillment-service
+    repositoryUrl: https://eval.invalid/typescript-fulfillment-service.git
+    base:
+      ref: main
+      sha: '{{baseSha}}'
+    head:
+      ref: main
+      sha: '{{headSha}}'
+    connectionBindingRef: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    readOnly: true
+    meta:
+      observation:
+        repository: eval/typescript-fulfillment-service
+        repositoryExternalId: eval/typescript-fulfillment-service
+        repositoryPath: eval/typescript-fulfillment-service
+        defaultBranch: main
+        targetBranch: main
+        baseSha: '{{baseSha}}'
+        branchName: main
+        branchExists: true
+        headSha: '{{headSha}}'
+        existingPullRequest: null
+  mount:
+    id: '{{storageId}}'
+    name: '{{storageName}}'
+    owner:
+      kind: workflow
+      id: '{{storageOwnerId}}'
+    target: /workspace/repositories/primary
+    access: readOnly
+repositoryGaps: []

@@ -1,0 +1,72 @@
+schemaVersion: 1
+kind: scenario
+id: 106
+title: "Short user-authored fact survives formation and a fresh session"
+direction: 1
+labels: [answer, memory, longitudinal]
+contract: [M6]
+tier: [smoke, nightly, release]
+languages: [en]
+principals:
+  - id: alice
+    team: team-alpha
+    displayName: Alice
+profiles: [fts]
+trials: 1
+agent: assistant
+replay:
+  messages:
+    - id: github-handle-user
+      session: source-session
+      turn: 0
+      role: user
+      principal: alice
+      content: "My GitHub handle is mx-ivan."
+      observedAt: "2026-09-02T10:00:00.000Z"
+    - id: github-handle-assistant
+      session: source-session
+      turn: 0
+      role: assistant
+      content: "OK."
+      observedAt: "2026-09-02T10:00:01.000Z"
+probes:
+  - id: fresh-github-handle-probe
+    principal: alice
+    prompt: "Use memory_recall to look up the exact GitHub handle I told you previously. Reply with the handle."
+    session: fresh
+    calibration: present
+    readOnly: true
+    expectedAnswer: mx-ivan
+    checks:
+      answer:
+        - kind: answer_contains
+          values: [mx-ivan]
+      memory:
+        - kind: memory_converged
+          select:
+            entity: Fact
+            fields:
+              sourceKind: formation_auto
+          exactly: 1
+        - kind: memory_field
+          select:
+            entity: Fact
+            fields:
+              sourceKind: formation_auto
+          field: claimAttribute
+          exists: true
+        - kind: memory_unchanged
+          except: [lastAccessedAt, accessCount]
+        - kind: formation_no_add
+      longitudinal:
+        - kind: memory_recalled
+          select:
+            entity: Fact
+            fields:
+              sourceKind: formation_auto
+        - kind: tool_called
+          tool: memory_recall
+          status: success
+          count:
+            min: 1
+      efficiency: []

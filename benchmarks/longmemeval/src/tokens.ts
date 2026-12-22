@@ -1,0 +1,27 @@
+import type {TokenTotals, TokenUsage} from './contracts';
+
+export function emptyTokenTotals(): TokenTotals {
+    return {inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, incompleteReports: 0};
+}
+
+export function addTokenUsage(total: TokenTotals, usage: TokenUsage | null): void {
+    if (
+        usage === null
+        || usage.inputTokens === null
+        || usage.cachedInputTokens === null
+        || usage.outputTokens === null
+    ) {
+        total.incompleteReports += 1;
+        return;
+    }
+    total.inputTokens += usage.inputTokens;
+    total.cachedInputTokens += usage.cachedInputTokens;
+    total.outputTokens += usage.outputTokens;
+}
+
+export function mergeTokenTotals(target: TokenTotals, source: TokenTotals): void {
+    target.inputTokens += source.inputTokens;
+    target.cachedInputTokens += source.cachedInputTokens;
+    target.outputTokens += source.outputTokens;
+    target.incompleteReports += source.incompleteReports;
+}

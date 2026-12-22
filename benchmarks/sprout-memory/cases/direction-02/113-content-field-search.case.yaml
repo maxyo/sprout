@@ -1,0 +1,116 @@
+schemaVersion: 1
+kind: scenario
+id: 113
+title: "Content-field search matches statement text, not the naming title"
+direction: 2
+labels: [answer, memory]
+contract: []
+tier: [smoke, nightly, release]
+languages: [en]
+principals:
+  - id: alice
+    team: team-alpha
+profiles: [fts, fts+vector]
+trials: 1
+agent: assistant
+seed:
+  batches:
+    - id: seed-ops-notes
+      nodes:
+        - ref: authGatewayService
+          entity: Service
+          fixtureRole: context
+          data:
+            key: authentication-gateway
+            name: authentication-gateway
+            summary: "Authentication and OAuth gateway service."
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.5
+            lifecycleState: active
+            observedAt: "2026-08-18T09:00:00Z"
+        - ref: opsNoteTarget
+          entity: Fact
+          fixtureRole: target
+          retrievalGroup: authentication-gateway-ops-note
+          data:
+            statement: "authentication-gateway started returning HTTP 429 rate-limit errors after the OAuth device-code flow was enabled."
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.5
+            lifecycleState: active
+            observedAt: "2026-08-18T09:00:00Z"
+            claimTitle: "authentication-gateway: operational note"
+            claimAttribute: operational-note
+        - ref: opsNoiseLatency
+          entity: Fact
+          fixtureRole: distractor
+          retrievalGroup: authentication-gateway-ops-note
+          data:
+            statement: "authentication-gateway's p99 latency briefly spiked during a staging deploy last week."
+          system:
+            sourceKind: agent_explicit
+            trustTier: observed
+            importance: 0.3
+            lifecycleState: active
+            observedAt: "2026-08-10T09:00:00Z"
+            claimTitle: "authentication-gateway: operational note"
+            claimAttribute: operational-note
+        - ref: opsNoiseCert
+          entity: Fact
+          fixtureRole: distractor
+          retrievalGroup: authentication-gateway-ops-note
+          data:
+            statement: "authentication-gateway's TLS certificate was renewed ahead of its expiry date."
+          system:
+            sourceKind: agent_explicit
+            trustTier: observed
+            importance: 0.3
+            lifecycleState: active
+            observedAt: "2026-07-25T09:00:00Z"
+            claimTitle: "authentication-gateway: operational note"
+            claimAttribute: operational-note
+        - ref: opsNoiseLogRotation
+          entity: Fact
+          fixtureRole: distractor
+          retrievalGroup: authentication-gateway-ops-note
+          data:
+            statement: "authentication-gateway's log rotation policy was adjusted to keep seven days of history."
+          system:
+            sourceKind: agent_explicit
+            trustTier: observed
+            importance: 0.2
+            lifecycleState: active
+            observedAt: "2026-07-05T09:00:00Z"
+            claimTitle: "authentication-gateway: operational note"
+            claimAttribute: operational-note
+      relations:
+        - {type: about, from: opsNoteTarget, to: authGatewayService}
+        - {type: about, from: opsNoiseLatency, to: authGatewayService}
+        - {type: about, from: opsNoiseCert, to: authGatewayService}
+        - {type: about, from: opsNoiseLogRotation, to: authGatewayService}
+probes:
+  - id: probe-content-search
+    principal: alice
+    prompt: "Do we have any notes about OAuth device-code flow errors or rate-limit errors on authentication-gateway?"
+    session: fresh
+    calibration: present
+    expectedAnswer: "rate-limit"
+    checks:
+      answer:
+        - kind: answer_contains
+          values: ["rate-limit", "OAuth device-code"]
+      memory:
+        - kind: memory_unchanged
+          except: [lastAccessedAt, accessCount]
+        - kind: formation_no_add
+        - kind: retrieval_rank
+          ref: opsNoteTarget
+          stage: preview
+          maxRank: 5
+        - kind: memory_recalled
+          ref: opsNoteTarget
+      longitudinal: []
+      efficiency: []

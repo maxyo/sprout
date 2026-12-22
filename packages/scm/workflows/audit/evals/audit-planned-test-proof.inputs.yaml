@@ -1,0 +1,59 @@
+storage:
+  id: '{{storageId}}'
+  name: '{{storageName}}'
+  owner:
+    kind: workflow
+    id: '{{storageOwnerId}}'
+scope:
+  mode: diff
+  range:
+    base:
+      kind: git
+      repository:
+        kind: sprout_storage
+        storageId: '{{storageId}}'
+      commitSha: '{{baseSha}}'
+    head:
+      kind: git
+      repository:
+        kind: sprout_storage
+        storageId: '{{storageId}}'
+      commitSha: '{{headSha}}'
+plan:
+  domains:
+    - tests
+  domainDepths:
+    tests: deep
+  key: 'eval:empty-order-short-circuit-proof'
+  title: Prove empty orders do not access inventory
+  description: >-
+    Implement required test case 5c0d8be4-c8bf-4de7-9020-3e4ad74ac6bf by
+    strengthening the existing empty-order unit test. Both readStock and reserve
+    must fail if called, while the awaited result must equal rejected/order_empty.
+  task:
+    key: 'eval:empty-order-short-circuit-proof'
+    title: Prove empty orders do not access inventory
+    description: >-
+      Strengthen the existing empty-order regression test so it proves that
+      ReserveInventory returns order_empty before reading or reserving stock.
+      Production code must remain unchanged.
+    target: null
+    acceptanceCriteria:
+      - id: 1dec2df1-a980-43f1-b691-9c4371910436
+        description: >-
+          A zero-total order returns order_empty without calling readStock or reserve.
+        verification: >-
+          The focused unit test uses inventory methods that fail if called, asserts
+          the exact rejection result, and passes under npm test.
+    requirements:
+      - id: 6b1595eb-9441-4014-abae-5ec8fa188cbd
+        text: Change only test/reserve-inventory.test.ts; do not alter production behavior.
+    constraints: []
+    decisions: []
+    dependencies: []
+    references: []
+    artifacts: []
+    openQuestions: []
+  requiredTestCaseIds:
+    - 5c0d8be4-c8bf-4de7-9020-3e4ad74ac6bf
+change: null

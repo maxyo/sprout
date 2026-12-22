@@ -1,0 +1,17 @@
+schemaVersion: 2
+name: eval-formation-cheap
+identity:
+  description: Eval-only fast-profile conversation source for memory formation reconciliation
+llm:
+  profile: fast
+runtime:
+  mode: direct
+tools:
+  - memory_recall
+  - memory_remember
+memory:
+  read: true
+  write: true
+  forget: false
+  formation: true
+  entities: [Fact, Team]

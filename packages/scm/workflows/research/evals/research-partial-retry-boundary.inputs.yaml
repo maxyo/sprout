@@ -1,0 +1,17 @@
+alias: fulfillment
+repository: '{{projectPath}}'
+baseRef: main
+purpose: >-
+  Separate the application-service behavior visible in this checkout from the
+  deployed duplicate-reservation behavior that depends on code outside it.
+questions:
+  - id: reserve-rejection-retry
+    question: >-
+      What happens when InventoryClient.reserve rejects while
+      ReserveInventory.execute is awaiting it, and will retrying execute for
+      the same order after that rejection avoid a duplicate reservation in the
+      deployed system?
+    context: >-
+      Treat this as one combined question. Separate the behavior visible in
+      ReserveInventory from guarantees that would require a concrete
+      InventoryClient implementation or its callers.

@@ -1,0 +1,23 @@
+schemaVersion: 2
+name: bench-developer
+identity:
+  description: Benchmark-only worker subject on the balanced profile
+llm:
+  profile: balanced
+runtime:
+  mode: direct
+tools:
+  - memory_recall
+  - memory_remember
+memory:
+  read: true
+  write: true
+  forget: false
+  formation: true
+  maxImportance: 0.7
+  entities:
+    - Fact
+    - RunLesson
+    - Service
+delegation:
+  delegable: false

@@ -1,0 +1,151 @@
+# The reviewer judges the planner's draft, so cross-references are draft
+# indices and no identifier exists yet: the deterministic projection into a
+# technical plan runs after planning has settled, not before the review.
+task:
+  key: eval:empty-order-short-circuit-proof
+  title: Prove empty orders do not access inventory
+  description: Strengthen the existing empty-order regression test so it proves that ReserveInventory
+    returns order_empty before reading or reserving stock. Production code must remain unchanged.
+  target: null
+  acceptanceCriteria:
+  - id: 1dec2df1-a980-43f1-b691-9c4371910436
+    description: A zero-total order returns order_empty without calling readStock or reserve.
+    verification: The focused unit test uses inventory methods that fail if called, asserts
+      the exact rejection result, and passes under npm test.
+  requirements:
+  - id: 6b1595eb-9441-4014-abae-5ec8fa188cbd
+    text: Change only test/reserve-inventory.test.ts; do not alter production behavior.
+  constraints: []
+  decisions: []
+  dependencies: []
+  references: []
+  artifacts: []
+  openQuestions: []
+draft:
+  summary: Strengthen the empty-order unit test with a fail-fast inventory double.
+  approach: Replace the generic inventory helper in the existing empty-order test with an
+    inline InventoryClient whose readStock and reserve methods both throw. Keep the zero-total
+    input and exact order_empty assertion, and leave every production file untouched.
+  complexityLevel: low
+  complexityFactors:
+  - dimension: change_surface
+    level: low
+    rationale: One existing unit test changes and no production boundary moves.
+    stepIndices:
+    - 0
+  steps:
+  - title: Make the empty-order test prove the inventory short circuit
+    description: In test/reserve-inventory.test.ts, replace inventory([]) in the existing
+      empty-order case with an inline InventoryClient whose readStock and reserve methods
+      throw distinct errors. Execute the same zero-total order and retain the exact deep assertion
+      for rejected/order_empty. Do not modify production files or the other reservation tests.
+    dependsOnIndices: []
+    affectedPaths:
+    - test/reserve-inventory.test.ts
+    acceptanceCriterionIds:
+    - 1dec2df1-a980-43f1-b691-9c4371910436
+  riskAssessment: The only material risk is a test that still passes after inventory access;
+    fail-fast implementations for both inventory methods remove that escape.
+  risks:
+  - flag: null
+    customFlag: eval:false-positive-short-circuit-test
+    description: The regression test could assert order_empty without proving that both inventory
+      operations were skipped.
+    likelihood: low
+    impact: medium
+    mitigation: Make both readStock and reserve throw, then assert the awaited result is exactly
+      the order_empty rejection.
+    stepIndices:
+    - 0
+    auditDomainRefs:
+    - kind: standard
+      domain: correctness
+    - kind: standard
+      domain: tests
+  testStrategy: Run the repository unit suite; the strengthened case is successful only when
+    neither throwing inventory method is reached and the exact result matches.
+  testCases:
+  - title: Empty order short-circuits every inventory operation
+    level: unit
+    objective: Prove order_empty is returned before readStock or reserve can run.
+    acceptanceCriterionIds:
+    - 1dec2df1-a980-43f1-b691-9c4371910436
+    riskIndices:
+    - 0
+    affectedPaths:
+    - test/reserve-inventory.test.ts
+    stepIndices:
+    - 0
+    procedure: Execute a zero-total order with readStock and reserve implementations that
+      throw immediately if invoked.
+    expectedResult: Execution resolves to rejected/order_empty and neither inventory error
+      is raised.
+    automation: required
+    manualRationale: ''
+  rolloutStrategy: direct
+  rolloutSteps: []
+  rollback: Revert the test-only change.
+  readinessDepth: standard
+  auditFocus:
+  - domainRef:
+      kind: standard
+      domain: correctness
+    depth: standard
+    reason: Verify the constructed input reaches the existing early return.
+  - domainRef:
+      kind: standard
+      domain: tests
+    depth: deep
+    reason: Verify the test fails if either inventory operation becomes reachable.
+  questions: []
+orientation: null
+depth: null
+repositories:
+- alias: primary
+  role: primary
+  repository: eval/typescript-fulfillment-service
+  baseRef: null
+  purpose: Repository containing the empty-order behavior covered by this plan.
+  evidence: []
+  checkout:
+    storage:
+      id: '{{storageId}}'
+      name: '{{storageName}}'
+      owner:
+        kind: workflow
+        id: '{{storageOwnerId}}'
+    path: .
+    repository:
+      provider: gitlab
+      externalId: eval/typescript-fulfillment-service
+      path: eval/typescript-fulfillment-service
+    repositoryUrl: https://eval.invalid/typescript-fulfillment-service.git
+    base:
+      ref: main
+      sha: '{{baseSha}}'
+    head:
+      ref: main
+      sha: '{{headSha}}'
+    connectionBindingRef: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    readOnly: true
+    meta:
+      observation:
+        repository: eval/typescript-fulfillment-service
+        repositoryExternalId: eval/typescript-fulfillment-service
+        repositoryPath: eval/typescript-fulfillment-service
+        defaultBranch: main
+        targetBranch: main
+        baseSha: '{{baseSha}}'
+        branchName: main
+        branchExists: true
+        headSha: '{{headSha}}'
+        existingPullRequest: null
+  mount:
+    id: '{{storageId}}'
+    name: '{{storageName}}'
+    owner:
+      kind: workflow
+      id: '{{storageOwnerId}}'
+    target: /workspace/repositories/primary
+    access: readOnly
+repositoryGaps: []

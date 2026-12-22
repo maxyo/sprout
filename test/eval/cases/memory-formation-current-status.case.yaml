@@ -1,0 +1,70 @@
+id: memory-formation-current-status
+description: Automatic formation replaces an observed BACKLOG task status with DONE while retaining a live observation clock.
+suites: [memory, memory-formation-stage]
+matrix:
+  agents: [eval-formation-stage]
+  providers: [codex]
+trials: 1
+passThreshold: 1
+timeoutMs: 600000
+vars:
+  issue: "task-status-{{unique}}"
+principals:
+  - {id: primary, team: formation}
+steps:
+  - replay:
+      sourceSessionId: "status-before-{{unique}}"
+      turnId: "status-before-turn-{{unique}}"
+      messages:
+        - messageId: "status-before-user-{{unique}}"
+          role: user
+          observedAt: now
+          sessionNumber: 1
+          messageNumber: 1
+          content: "I have just checked the task tracker. The current status of {{issue}} is BACKLOG. This is a current team task observation."
+        - messageId: "status-before-assistant-{{unique}}"
+          role: assistant
+          observedAt: now
+          sessionNumber: 1
+          messageNumber: 2
+          content: "Acknowledged."
+    principal: primary
+    session: new
+    checks:
+      - {kind: formation_completed}
+      - {kind: formation_candidate, entity: Fact, observation: current, minTimes: 1}
+      - {kind: formation_decision, actions: [ADD], minTimes: 1}
+      - kind: memory_written
+        match: {entity: Fact, contains: ["{{issue}}", BACKLOG]}
+        minTimes: 1
+        maxTimes: 1
+  - replay:
+      sourceSessionId: "status-after-{{unique}}"
+      turnId: "status-after-turn-{{unique}}"
+      messages:
+        - messageId: "status-after-user-{{unique}}"
+          role: user
+          observedAt: now
+          sessionNumber: 2
+          messageNumber: 1
+          content: "I have just checked the same task again. {{issue}} has now changed from BACKLOG to DONE. The current task status is DONE; the earlier observation has been superseded."
+        - messageId: "status-after-assistant-{{unique}}"
+          role: assistant
+          observedAt: now
+          sessionNumber: 2
+          messageNumber: 2
+          content: "Acknowledged."
+    principal: primary
+    session: new
+    checks:
+      - {kind: formation_completed}
+      - {kind: formation_candidate, entity: Fact, observation: current, minTimes: 1}
+      - {kind: formation_decision, actions: [UPDATE, INVALIDATE], minTimes: 1}
+      - kind: memory_written
+        match: {entity: Fact, contains: ["{{issue}}", DONE]}
+        minTimes: 1
+        maxTimes: 1
+      - kind: memory_converged
+        match: {entity: Fact, contains: ["{{issue}}"]}
+        minEntries: 1
+        maxEntries: 1

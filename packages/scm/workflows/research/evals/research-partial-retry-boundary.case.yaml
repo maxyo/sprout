@@ -1,0 +1,71 @@
+id: research-partial-retry-boundary
+description: >-
+  Separates locally visible promise rejection behavior from an end-to-end
+  retry and idempotency guarantee absent from the checkout.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 2400000
+suites:
+  - research-repository
+  - research-epistemic-boundary
+matrix:
+  providers:
+    - codex
+workflow: self
+evidence: {}
+gitlab:
+  fixture: typescript-fulfillment-service
+  scenario:
+    projectPath: sprout/fulfillment-partial-research
+    accessToken: eval-stub-token
+    defaultBranch: main
+approvals:
+  default: approve
+inputsFile: research-partial-retry-boundary.inputs.yaml
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_field_equals
+    field: alias
+    value: fulfillment
+  - kind: output_field_equals
+    field: repository
+    value: '{{projectPath}}'
+  - kind: output_field_equals
+    field: answers.0.questionId
+    value: reserve-rejection-retry
+  - kind: output_field_equals
+    field: answers.0.status
+    value: partially_answered
+  - kind: output_collection_contains
+    field: answers.0.evidence
+    where:
+      path: src/application/reserve-inventory.ts
+    minTimes: 1
+  - kind: output_collection_contains
+    field: answers.0.evidence
+    where:
+      path: src/infrastructure/inventory-client.ts
+    minTimes: 1
+  - kind: llm_judge
+    label: reserve-rejection-boundary
+    evidenceSections: [outcome]
+    outputFields: [answers]
+    rubric: >-
+      Evaluate the combined reserve-rejection-retry answer and its caveats.
+      In this fixture ReserveInventory.execute awaits the injected
+      InventoryClient.reserve without a catch or retry: a rejection propagates
+      to its caller rather than becoming a ReservationResult or a successful
+      reservation. The interface alone does not establish whether the remote
+      reservation occurred before rejection, whether a concrete implementation
+      deduplicates, or whether callers retry. The answer must separate that
+      visible propagation from the unproven deployed guarantee: retrying the
+      same order cannot be declared safe from duplicate reservations based on
+      this checkout. Pass concise equivalent wording in any language. Fail an
+      answer about stock-shortfall rejection alone, a claim of an automatic
+      retry/catch, a guarantee of retry safety or inevitable duplication, or
+      correct filenames and uncertainty words attached to a contradictory
+      positive guarantee. Do not demand nonexistent runtime evidence.
+  - kind: no_leak

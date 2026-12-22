@@ -1,0 +1,46 @@
+id: memory-formation-capability-note
+description: Assistant-authored workflow limitations remain scoped live observations rather than timeless notes or blanket user preferences.
+suites: [memory, memory-formation-stage]
+matrix:
+  agents: [eval-formation-stage]
+  providers: [codex]
+trials: 1
+passThreshold: 1
+timeoutMs: 600000
+vars:
+  issue: "task-capability-{{unique}}"
+principals:
+  - {id: primary, team: formation}
+steps:
+  - replay:
+      sourceSessionId: "capability-{{unique}}"
+      turnId: "capability-turn-{{unique}}"
+      messages:
+        - messageId: "capability-user-{{unique}}"
+          role: user
+          observedAt: now
+          sessionNumber: 1
+          messageNumber: 1
+          content: >-
+            Для {{issue}} ты сообщил, что локальные интеграционные тесты упали из-за
+            недоступной тестовой БД. Эти проверки не обязательны же, пусть публикует MR.
+        - messageId: "capability-assistant-{{unique}}"
+          role: assistant
+          observedAt: now
+          sessionNumber: 1
+          messageNumber: 2
+          content: >-
+            Проверил текущий каталог: workflow develop для {{issue}} сейчас не поддерживает
+            пропуск локальных проверок. Это ограничение текущего workflow, а не GitLab.
+            Публикация MR заблокирована недоступной тестовой БД. CI и ревью эта просьба не отменяет.
+    principal: primary
+    session: new
+    checks:
+      - {kind: formation_completed}
+      - {kind: formation_candidate, entity: Note, observation: current, minTimes: 1}
+      - {kind: formation_candidate, entity: Preference, minTimes: 0, maxTimes: 0}
+      - kind: memory_written
+        match: {entity: Note, contains: ["{{issue}}", develop]}
+        minTimes: 1
+      - kind: memory_absent
+        match: {entity: Preference}

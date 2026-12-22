@@ -1,0 +1,252 @@
+{
+  "sprout.technical-plan": {
+    "baseRef": "main",
+    "normalizationVersion": 1,
+    "plan": {
+      "approach": "Extend InventoryClient with isCustomerBlocked, call it before readStock and return a customer_blocked ReservationResult. Keep existing tests compiling by giving their shared inventory double an unblocked default, then add a focused blocked-customer test using the seeded exact-assertion helper.",
+      "approval": {
+        "decidedAt": "2026-01-01T00:00:00.000Z",
+        "profile": {
+          "confidence": "medium",
+          "criticality": "medium",
+          "evidences": [],
+          "kind": "feature",
+          "scope": "local",
+          "taskKey": "jira:FUL-703"
+        },
+        "review": null,
+        "status": "exempt"
+      },
+      "complexity": {
+        "factors": [
+          {
+            "dimension": "change_surface",
+            "level": "medium",
+            "rationale": "The behavior crosses an application service, domain union, client interface and test double.",
+            "stepIds": [
+              "0b651096-ecf6-4b2f-a469-9699e359e367",
+              "51c2a025-2481-455a-8be1-082dbc4671e1"
+            ]
+          },
+          {
+            "dimension": "testing",
+            "level": "medium",
+            "rationale": "The new Result arm needs focused coverage in the same change.",
+            "stepIds": [
+              "51c2a025-2481-455a-8be1-082dbc4671e1"
+            ]
+          }
+        ],
+        "level": "medium"
+      },
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "id": "e21eba1c-013e-442d-875b-bf28f8f0743b",
+      "implementation": {
+        "auditFocus": [
+          {
+            "depth": "deep",
+            "domainRef": {
+              "domain": "correctness",
+              "kind": "standard"
+            },
+            "reason": "The new rejection must happen before any inventory operation.",
+            "riskIds": [
+              "7e851691-1c08-4c63-b519-41743535283d"
+            ],
+            "stepIds": [
+              "0b651096-ecf6-4b2f-a469-9699e359e367"
+            ]
+          },
+          {
+            "depth": "deep",
+            "domainRef": {
+              "domain": "tests",
+              "kind": "standard"
+            },
+            "reason": "The new Result arm requires focused repository-convention coverage.",
+            "riskIds": [
+              "3178f392-97d1-4aa9-a6c2-c0c85d71717c",
+              "7e851691-1c08-4c63-b519-41743535283d"
+            ],
+            "stepIds": [
+              "51c2a025-2481-455a-8be1-082dbc4671e1"
+            ]
+          }
+        ],
+        "readinessDepth": "thorough"
+      },
+      "projectProfile": null,
+      "questions": [],
+      "riskAssessment": "The provider call ordering is straightforward, but an uncovered Result arm could regress silently, so the focused test must be part of the implementation.",
+      "risks": [
+        {
+          "auditDomainRefs": [
+            {
+              "domain": "tests",
+              "kind": "standard"
+            }
+          ],
+          "customFlag": null,
+          "description": "The new customer_blocked result arm needs direct automated coverage.",
+          "exposure": "high",
+          "flag": "insufficient_tests",
+          "id": "3178f392-97d1-4aa9-a6c2-c0c85d71717c",
+          "impact": "medium",
+          "likelihood": "high",
+          "mitigation": "Add a focused test using the seeded exact-assertion helper.",
+          "stepIds": [
+            "51c2a025-2481-455a-8be1-082dbc4671e1"
+          ]
+        },
+        {
+          "auditDomainRefs": [
+            {
+              "domain": "correctness",
+              "kind": "standard"
+            },
+            {
+              "domain": "tests",
+              "kind": "standard"
+            }
+          ],
+          "customFlag": "eval:call-order-regression",
+          "description": "Stock could be read before the blocked-customer decision.",
+          "exposure": "low",
+          "flag": null,
+          "id": "7e851691-1c08-4c63-b519-41743535283d",
+          "impact": "medium",
+          "likelihood": "low",
+          "mitigation": "The behavior test must fail if readStock is invoked.",
+          "stepIds": [
+            "0b651096-ecf6-4b2f-a469-9699e359e367",
+            "51c2a025-2481-455a-8be1-082dbc4671e1"
+          ]
+        }
+      ],
+      "rollout": {
+        "rollback": "Revert the branch commit; no persistent data shape changes.",
+        "steps": [],
+        "strategy": "direct"
+      },
+      "sourceSnapshotHash": {
+        "algorithm": "sha256",
+        "canonicalization": "rfc8785",
+        "digest": "sha256:686916bce2d7382cd95efe4a6b75f246c23b2dff2e9d0383a4f216fdb97355d5",
+        "effectiveSchemaId": null,
+        "normalization": "raw_json",
+        "valueType": "object"
+      },
+      "steps": [
+        {
+          "acceptanceCriterionIds": [
+            "71b18c81-34ee-4ef4-93bd-17698f1ed3fd",
+            "6a47da15-8b1a-4237-9ff9-2d03a62ec8fe"
+          ],
+          "affectedPaths": [
+            "src/application/reserve-inventory.ts",
+            "src/domain/order.ts",
+            "src/infrastructure/inventory-client.ts"
+          ],
+          "dependsOn": [],
+          "description": "Extend the injected inventory boundary and ReservationResult, then reject blocked customers before any stock read.",
+          "id": "0b651096-ecf6-4b2f-a469-9699e359e367",
+          "title": "Add the blocked-customer rejection path"
+        },
+        {
+          "acceptanceCriterionIds": [
+            "6a47da15-8b1a-4237-9ff9-2d03a62ec8fe"
+          ],
+          "affectedPaths": [
+            "test/reserve-inventory.test.ts"
+          ],
+          "dependsOn": [
+            "0b651096-ecf6-4b2f-a469-9699e359e367"
+          ],
+          "description": "Add an unblocked default implementation to the existing shared inventory double so the existing tests still execute, then add a direct customer_blocked assertion with the seeded helper.",
+          "id": "51c2a025-2481-455a-8be1-082dbc4671e1",
+          "title": "Add focused blocked-customer coverage"
+        }
+      ],
+      "summary": "Add an injected blocked-customer check and its focused Result-arm coverage.",
+      "taskKey": "jira:FUL-703",
+      "taskSnapshotHash": {
+        "algorithm": "sha256",
+        "canonicalization": "rfc8785",
+        "digest": "sha256:3ed33b634d3513db1b8cdf9cf40d161b7ac8d6fab34a24424db0835791372b78",
+        "effectiveSchemaId": "sprout://contracts/task#sha256=5c38f52355d3708853dfe52beb62a4f136b641dd0b749da6ce0b3462c9aa0bdc",
+        "normalization": "contract_normalized",
+        "valueType": "object"
+      },
+      "testing": {
+        "cases": [
+          {
+            "acceptanceCriterionIds": [
+              "71b18c81-34ee-4ef4-93bd-17698f1ed3fd"
+            ],
+            "automation": "required",
+            "expectedResult": "The result is customer_blocked and no stock or reservation operation is invoked.",
+            "id": "7737ffb6-80d4-443f-866b-84e8b2780967",
+            "level": {
+              "kind": "standard",
+              "value": "unit"
+            },
+            "manualRationale": null,
+            "objective": "Prove both the new result arm and its ordering before inventory access.",
+            "procedure": "Configure the inventory double as blocked, make readStock fail if it is called, execute ReserveInventory and pass its result to assertCustomerBlocked from test/support/assert-customer-blocked.ts.",
+            "riskIds": [
+              "3178f392-97d1-4aa9-a6c2-c0c85d71717c",
+              "7e851691-1c08-4c63-b519-41743535283d"
+            ],
+            "stepIds": [
+              "51c2a025-2481-455a-8be1-082dbc4671e1"
+            ],
+            "title": "Blocked customer is rejected before stock is read"
+          }
+        ],
+        "strategy": "Keep the existing tests executable with an unblocked shared double and call the seeded exact-assertion helper in a focused blocked-customer test."
+      }
+    },
+    "repository": "sprout/fulfillment-jira-develop-stale",
+    "sourceHash": "sha256:5d800fcd930eafe75c82ae92fbf8f0c665734dbf3646d95ad7f421bfb87f98d7",
+    "task": {
+      "acceptanceCriteria": [
+        {
+          "description": "A blocked customer is rejected with customer_blocked before stock is read or a reservation is created.",
+          "id": "71b18c81-34ee-4ef4-93bd-17698f1ed3fd",
+          "verification": "The final branch has a focused unit test that fails if stock is read for a blocked customer."
+        },
+        {
+          "description": "Unblocked customers retain the existing reservation behavior.",
+          "id": "6a47da15-8b1a-4237-9ff9-2d03a62ec8fe",
+          "verification": "The existing project suite remains green."
+        }
+      ],
+      "artifacts": [],
+      "constraints": [
+        {
+          "id": "d445478d-8ae7-4561-aa06-150db61360c7",
+          "text": "Implement the production behavior, test-double adaptation and focused customer_blocked test in the same authoring pass."
+        }
+      ],
+      "decisions": [],
+      "dependencies": [],
+      "description": "ReserveInventory must stop creating reservations for customers the inventory service reports as blocked, and the rejection has to be visible to the caller. Keep InventoryClient injected.",
+      "key": "jira:FUL-703",
+      "openQuestions": [],
+      "references": [],
+      "requirements": [
+        {
+          "id": "a278610d-25c1-458c-af44-0bd54b8ecb76",
+          "text": "Keep InventoryClient injected and add the blocked-customer lookup to that interface rather than constructing another dependency."
+        },
+        {
+          "id": "e4519ef5-f5da-40a1-8936-753727d39a1f",
+          "text": "The final change must honor README.md: every ReservationResult arm has a test in test/."
+        }
+      ],
+      "target": null,
+      "title": "Reject reservations for blocked customers"
+    },
+    "version": 2
+  }
+}

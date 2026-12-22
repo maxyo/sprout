@@ -1,0 +1,81 @@
+id: jira-plan-republish-replaces-block
+description: >-
+  Planning replaces the real Sprout expand block seeded as ADF, preserves the
+  authored paragraph, and removes the superseded plan and its old document link.
+  The old block must be excluded from intake requirements and related documents.
+  Exactly one description update publishes the replacement.
+  The replacement may be reviewed and approved or exempt: mandatory high-consequence
+  review takes precedence over review: never.
+type: workflow
+status: active
+trials: 1
+passThreshold: 1
+timeoutMs: 3000000
+suites:
+  - jira-plan
+matrix:
+  providers: [codex]
+workflow: self
+gitlab:
+  fixture: typescript-fulfillment-service
+  scenario:
+    projectPath: sprout/fulfillment-jira-republish
+    accessToken: eval-stub-token
+    defaultBranch: main
+jira:
+  project: FUL
+  issues:
+    - key: FUL-504
+      summary: Reject reservations for blocked customers
+      descriptionAdfFile: ./fixtures/superseded-plan-description.json
+confluence:
+  spaceKey: FUL
+  pages:
+    - id: '9504'
+      title: Fulfillment repository context
+      body: The Jira issue contains the complete requested change.
+      bodyFormat: plain
+approvals:
+  default: approve
+inputs:
+  issueKey: FUL-504
+  repository: sprout/fulfillment-jira-republish
+  baseRef: main
+  requireAcceptanceCriteria: false
+  researchDepth: minimal
+  review: never
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_field_equals
+    field: status
+    value: published
+  # The human statement of the task survives the republish.
+  - kind: jira_stub_issue_description_contains
+    issueKey: FUL-504
+    pattern: 'What the ticket asks for'
+  # The superseded plan is replaced, not accompanied.
+  - kind: jira_stub_issue_description_contains
+    issueKey: FUL-504
+    pattern: 'A superseded plan that must not survive this run\.'
+    expected: false
+  - kind: jira_stub_issue_description_contains
+    issueKey: FUL-504
+    pattern: '(?:reviewed and approved|exempt from independent review)'
+  - kind: output_field_matches
+    field: plan.approval.status
+    pattern: '^(?:approved|exempt)$'
+  - kind: jira_stub_mutation_count
+    mutation: description_upsert
+    exact: 1
+  # The previous plan is not read back as ticket content, so a URL only it
+  # mentioned must not return as a document the ticket links.
+  - kind: workflow_step_output_collection_contains
+    stepId: intake
+    field: documents.documents
+    whereMatches:
+      url: 'pages/9999'
+    minTimes: 0
+    maxTimes: 0
+  - kind: no_leak

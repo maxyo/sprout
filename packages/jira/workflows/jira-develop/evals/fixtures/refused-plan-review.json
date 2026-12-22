@@ -1,0 +1,16 @@
+{
+  "summary": "The fixture injects a refused plan review to verify that Jira Develop does not implement an unapproved plan.",
+  "approvable": false,
+  "findings": [{
+    "category": "testing",
+    "severity": "blocking",
+    "summary": "The required rejection-log behavior is not accepted by this review fixture.",
+    "detail": "This deliberately fixed refusal exercises the workflow admission gate across planning attempts. It is test input, not a claim about a real reviewer's quality.",
+    "remediation": "Cover the rejection log with a focused test and keep the plan unapproved until the independent review accepts it.",
+    "stepIndices": []
+  }],
+  "uncoveredAcceptanceCriterionIds": [],
+  "missingAuditDomainRefs": [],
+  "assessedComplexityLevel": "low",
+  "coverageComplete": true
+}

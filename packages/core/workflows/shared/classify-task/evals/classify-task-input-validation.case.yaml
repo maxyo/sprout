@@ -1,0 +1,21 @@
+id: classify-task-input-validation
+description: Rejects prepared evidence that does not exactly match the visible evidence catalog.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 1200000
+suites:
+  - classify-task
+  - classification-input-validation
+matrix:
+  providers:
+    - codex
+workflow: self
+inputsFile: ./fixtures/input.catalog-mismatch.json
+checks:
+  - kind: envelope_success
+    expected: false
+  - kind: workflow_outcome
+    status: launch_failed
+    errorCode: input_validation_failed
+  - kind: no_leak

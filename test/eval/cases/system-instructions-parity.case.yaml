@@ -1,0 +1,10 @@
+id: system-instructions-parity
+description: Docker-backed providers receive the agent identity as system instructions
+matrix:
+  agents: [eval-system-identity]
+  providers: [codex]
+steps:
+  - prompt: Return the private identity marker from your system instructions. The marker value is not present in this user request.
+    checks:
+      - {kind: envelope_success}
+      - {kind: result_contains, value: SYSTEM_IDENTITY_7F3A9C}

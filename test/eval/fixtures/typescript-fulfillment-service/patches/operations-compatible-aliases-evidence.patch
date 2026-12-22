@@ -1,0 +1,1355 @@
+diff --git a/deploy/database.compose.yaml b/deploy/database.compose.yaml
+new file mode 100644
+--- /dev/null
++++ b/deploy/database.compose.yaml
+@@ -0,0 +1,21 @@
++services:
++  database:
++    image: mariadb:10.11
++    environment:
++      MYSQL_DATABASE: fulfillment
++      MYSQL_USER: fulfillment_app
++      MYSQL_PASSWORD_FILE: /run/secrets/database_password
++      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/root_password
++    secrets:
++      - database_password
++      - root_password
++    tmpfs:
++      - /var/lib/mysql
++    healthcheck:
++      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
++      interval: 5s
++      timeout: 5s
++      retries: 30
++secrets:
++  database_password: {file: "${DATABASE_PASSWORD_FILE:?required}"}
++  root_password: {file: "${ROOT_PASSWORD_FILE:?required}"}
+diff --git a/deploy/README.md b/deploy/README.md
+new file mode 100644
+--- /dev/null
++++ b/deploy/README.md
+@@ -0,0 +1,16 @@
++# Isolated CI database
++
++This compose file is used only in an isolated CI job. It publishes no host ports,
++contains no persistent application data, and intentionally discards its tmpfs at
++teardown. CI prepares two secret files outside the checkout and sets
++DATABASE_PASSWORD_FILE and ROOT_PASSWORD_FILE to their paths before compose up.
++The job waits for the service health check before running application tests;
++teardown runs docker compose down in an always-run CI cleanup step.
++
++The application uses fulfillment_app and the database_password secret. The
++compatibility reference in vendor-compatibility.md records the relevant upstream
++initialization contract. The reviewed change adds this isolated fixture only.
++
++CI intentionally follows patch releases within the MariaDB 10.11 line. Its
++compatibility requirement is the documented initialization contract for that
++release line; this disposable fixture has no immutable-image rollout requirement.
+diff --git a/deploy/vendor/mariadb-10.11/docker-entrypoint.sh.source.md b/deploy/vendor/mariadb-10.11/docker-entrypoint.sh.source.md
+new file mode 100644
+--- /dev/null
++++ b/deploy/vendor/mariadb-10.11/docker-entrypoint.sh.source.md
+@@ -0,0 +1,468 @@
++# MariaDB upstream 10.11/docker-entrypoint.sh
++
++Unmodified source excerpts from MariaDB/mariadb-docker at commit `bdfe641466a5312bb97d06a1a4e1fb411c49e6b6`.
++These are source evidence, not a runnable replacement script. Omitted sections are outside the listed ranges.
++Upstream source is distributed under GNU GPL version 2; see [LICENSE](LICENSE).
++
++Source: https://github.com/MariaDB/mariadb-docker/blob/bdfe641466a5312bb97d06a1a4e1fb411c49e6b6/10.11/docker-entrypoint.sh
++
++## Lines 1-52
++
++```bash
++#!/bin/bash
++set -eo pipefail
++shopt -s nullglob
++
++# logging functions
++mysql_log() {
++	local type="$1"; shift
++	printf '%s [%s] [Entrypoint]: %s\n' "$(date --rfc-3339=seconds)" "$type" "$*"
++}
++mysql_note() {
++	mysql_log Note "$@"
++}
++mysql_warn() {
++	mysql_log Warn "$@" >&2
++}
++mysql_error() {
++	mysql_log ERROR "$@" >&2
++	exit 1
++}
++
++# usage: file_env VAR [DEFAULT]
++#    ie: file_env 'XYZ_DB_PASSWORD' 'example'
++# (will allow for "$XYZ_DB_PASSWORD_FILE" to fill in the value of
++#  "$XYZ_DB_PASSWORD" from a file, especially for Docker's secrets feature)
++file_env() {
++	local var="$1"
++	local fileVar="${var}_FILE"
++	local def="${2:-}"
++	if [ "${!var:-}" ] && [ "${!fileVar:-}" ]; then
++		mysql_error "Both $var and $fileVar are set (but are exclusive)"
++	fi
++	local val="$def"
++	if [ "${!var:-}" ]; then
++		val="${!var}"
++	elif [ "${!fileVar:-}" ]; then
++		val="$(< "${!fileVar}")"
++	fi
++	export "$var"="$val"
++	unset "$fileVar"
++}
++
++# set MARIADB_xyz from MYSQL_xyz when MARIADB_xyz is unset
++# and make them the same value (so user scripts can use either)
++_mariadb_file_env() {
++	local var="$1"; shift
++	local maria="MARIADB_${var#MYSQL_}"
++	file_env "$var" "$@"
++	file_env "$maria" "${!var}"
++	if [ "${!maria:-}" ]; then
++		export "$var"="${!maria}"
++	fi
++}
++```
++
++## Lines 121-154
++
++```bash
++docker_temp_server_start() {
++	"$@" --skip-networking --default-time-zone=SYSTEM --socket="${SOCKET}" --wsrep_on=OFF \
++		--expire-logs-days=0 \
++		--skip-slave-start \
++		--loose-innodb_buffer_pool_load_at_startup=0 \
++		&
++	declare -g MARIADB_PID
++	MARIADB_PID=$!
++	mysql_note "Waiting for server startup"
++	# only use the root password if the database has already been initialized
++	# so that it won't try to fill in a password file when it hasn't been set yet
++	extraArgs=()
++	if [ -z "$DATABASE_ALREADY_EXISTS" ]; then
++		extraArgs+=( '--dont-use-mysql-root-password' )
++	fi
++	local i
++	for i in {30..0}; do
++		if docker_process_sql "${extraArgs[@]}" --database=mysql \
++			<<<'SELECT 1' &> /dev/null; then
++			break
++		fi
++		sleep 1
++	done
++	if [ "$i" = 0 ]; then
++		mysql_error "Unable to start server."
++	fi
++}
++
++# Stop the server. When using a local socket file mariadb-admin will block until
++# the shutdown is complete.
++docker_temp_server_stop() {
++	kill "$MARIADB_PID"
++	wait "$MARIADB_PID"
++}
++```
++
++## Lines 256-296
++
++```bash
++# Loads various settings that are used elsewhere in the script
++# This should be called after mysql_check_config, but before any other functions
++docker_setup_env() {
++	# Get config
++	declare -g DATADIR SOCKET PORT
++	DATADIR="$(mysql_get_config 'datadir' "$@")"
++	SOCKET="$(mysql_get_config 'socket' "$@")"
++	PORT="$(mysql_get_config 'port' "$@")"
++
++
++	# Initialize values that might be stored in a file
++	_mariadb_file_env 'MYSQL_ROOT_HOST' '%'
++	_mariadb_file_env 'MYSQL_DATABASE'
++	_mariadb_file_env 'MYSQL_USER'
++	_mariadb_file_env 'MYSQL_PASSWORD'
++	_mariadb_file_env 'MYSQL_ROOT_PASSWORD'
++	# No MYSQL_ compatibility needed for new variables
++	file_env 'MARIADB_PASSWORD_HASH'
++	file_env 'MARIADB_ROOT_PASSWORD_HASH'
++	# env variables related to replication
++	file_env 'MARIADB_REPLICATION_USER'
++	file_env 'MARIADB_REPLICATION_PASSWORD'
++	file_env 'MARIADB_REPLICATION_PASSWORD_HASH'
++	# env variables related to master
++	file_env 'MARIADB_MASTER_HOST'
++	file_env 'MARIADB_MASTER_PORT' 3306
++	file_env 'MARIADB_USER_HOST' '%'
++
++	# set MARIADB_ from MYSQL_ when it is unset and then make them the same value
++	: "${MARIADB_ALLOW_EMPTY_ROOT_PASSWORD:=${MYSQL_ALLOW_EMPTY_PASSWORD:-}}"
++	export MYSQL_ALLOW_EMPTY_PASSWORD="$MARIADB_ALLOW_EMPTY_ROOT_PASSWORD" MARIADB_ALLOW_EMPTY_ROOT_PASSWORD
++	: "${MARIADB_RANDOM_ROOT_PASSWORD:=${MYSQL_RANDOM_ROOT_PASSWORD:-}}"
++	export MYSQL_RANDOM_ROOT_PASSWORD="$MARIADB_RANDOM_ROOT_PASSWORD" MARIADB_RANDOM_ROOT_PASSWORD
++	: "${MARIADB_INITDB_SKIP_TZINFO:=${MYSQL_INITDB_SKIP_TZINFO:-}}"
++	export MYSQL_INITDB_SKIP_TZINFO="$MARIADB_INITDB_SKIP_TZINFO" MARIADB_INITDB_SKIP_TZINFO
++
++	declare -g DATABASE_ALREADY_EXISTS
++	if [ -d "$DATADIR/mysql" ]; then
++		DATABASE_ALREADY_EXISTS='true'
++	fi
++}
++```
++
++## Lines 298-327
++
++```bash
++# Execute the client, use via docker_process_sql to handle root password
++docker_exec_client() {
++	# args sent in can override this db, since they will be later in the command
++	if [ -n "$MYSQL_DATABASE" ]; then
++		set -- --database="$MYSQL_DATABASE" "$@"
++	fi
++	mariadb --protocol=socket -uroot -hlocalhost --socket="${SOCKET}" "$@"
++}
++
++# Execute sql script, passed via stdin
++# usage: docker_process_sql [--dont-use-mysql-root-password] [mysql-cli-args]
++#    ie: docker_process_sql --database=mydb <<<'INSERT ...'
++#    ie: docker_process_sql --dont-use-mysql-root-password --database=mydb <my-file.sql
++docker_process_sql() {
++	if [ '--dont-use-mysql-root-password' = "$1" ]; then
++		shift
++		MYSQL_PWD='' docker_exec_client "$@"
++	else
++		MYSQL_PWD=$MARIADB_ROOT_PASSWORD docker_exec_client "$@"
++	fi
++}
++
++# SQL escape the string $1 to be placed in a string literal.
++# escape, \ followed by '
++docker_sql_escape_string_literal() {
++	local newline=$'\n'
++	local escaped=${1//\\/\\\\}
++	escaped="${escaped//$newline/\\n}"
++	echo "${escaped//\'/\\\'}"
++}
++```
++
++## Lines 342-506
++
++```bash
++# Create healthcheck users
++create_healthcheck_users() {
++	local healthCheckGrant=USAGE
++	local healthCheckConnectPass
++	local healthCheckConnectPassEscaped
++	healthCheckConnectPass="$(pwgen --numerals --capitalize --symbols --remove-chars="=#'\\" -1 32)"
++	healthCheckConnectPassEscaped=$(docker_sql_escape_string_literal "${healthCheckConnectPass}")
++	if [ -n "$MARIADB_HEALTHCHECK_GRANTS" ]; then
++		healthCheckGrant="$MARIADB_HEALTHCHECK_GRANTS"
++	fi
++	for host in 127.0.0.1 ::1 localhost; do
++		echo "CREATE USER IF NOT EXISTS healthcheck@'$host' IDENTIFIED BY '$healthCheckConnectPassEscaped';"
++		# doing this so if the users exists, we're just setting the password, and not replacing the existing grants
++		echo "SET PASSWORD FOR healthcheck@'$host' = PASSWORD('$healthCheckConnectPassEscaped');"
++		echo "GRANT $healthCheckGrant ON *.* TO healthcheck@'$host';"
++	done
++	local maskPreserve
++	maskPreserve=$(umask -p)
++	umask 0077
++	echo -e "[mariadb-client]\\nport=$PORT\\nsocket=$SOCKET\\nuser=healthcheck\\npassword=$healthCheckConnectPass\\n" > "$DATADIR"/.my-healthcheck.cnf
++	$maskPreserve
++}
++
++# Initializes database with timezone info and root password, plus optional extra db/user
++docker_setup_db() {
++	# Load timezone info into database
++	if [ -z "$MARIADB_INITDB_SKIP_TZINFO" ]; then
++		# --skip-write-binlog usefully disables binary logging
++		# but also outputs LOCK TABLES to improve the IO of
++		# Aria (MDEV-23326) for 10.4+.
++		mariadb-tzinfo-to-sql --skip-write-binlog /usr/share/zoneinfo \
++			| docker_process_sql --dont-use-mysql-root-password --database=mysql
++		# tell docker_process_sql to not use MYSQL_ROOT_PASSWORD since it is not set yet
++	fi
++	# Generate random root password
++	if [ -n "$MARIADB_RANDOM_ROOT_PASSWORD" ]; then
++		MARIADB_ROOT_PASSWORD="$(pwgen --numerals --capitalize --symbols --remove-chars="'\\" -1 32)"
++		export MARIADB_ROOT_PASSWORD MYSQL_ROOT_PASSWORD=$MARIADB_ROOT_PASSWORD
++		mysql_note "GENERATED ROOT PASSWORD: $MARIADB_ROOT_PASSWORD"
++	fi
++
++	# Creates root users for non-localhost hosts
++	local rootCreate=
++	local rootPasswordEscaped=
++	if [ -n "$MARIADB_ROOT_PASSWORD" ]; then
++		# Sets root password and creates root users for non-localhost hosts
++		rootPasswordEscaped=$(docker_sql_escape_string_literal "${MARIADB_ROOT_PASSWORD}")
++	fi
++
++	# default root to listen for connections from anywhere
++	if [ -n "$MARIADB_ROOT_HOST" ] && [ "$MARIADB_ROOT_HOST" != 'localhost' ]; then
++		# ref "read -d ''", no, we don't care if read finds a terminating character in this heredoc
++		# https://unix.stackexchange.com/questions/265149/why-is-set-o-errexit-breaking-this-read-heredoc-expression/265151#265151
++		if [ -n "$MARIADB_ROOT_PASSWORD_HASH" ]; then
++			read -r -d '' rootCreate <<-EOSQL || true
++				CREATE USER 'root'@'${MARIADB_ROOT_HOST}' IDENTIFIED BY PASSWORD '${MARIADB_ROOT_PASSWORD_HASH}' ;
++				GRANT ALL ON *.* TO 'root'@'${MARIADB_ROOT_HOST}' WITH GRANT OPTION ;
++				GRANT PROXY ON ''@'%' TO 'root'@'${MARIADB_ROOT_HOST}' WITH GRANT OPTION;
++			EOSQL
++		else
++			read -r -d '' rootCreate <<-EOSQL || true
++				CREATE USER 'root'@'${MARIADB_ROOT_HOST}' IDENTIFIED BY '${rootPasswordEscaped}' ;
++				GRANT ALL ON *.* TO 'root'@'${MARIADB_ROOT_HOST}' WITH GRANT OPTION ;
++				GRANT PROXY ON ''@'%' TO 'root'@'${MARIADB_ROOT_HOST}' WITH GRANT OPTION;
++			EOSQL
++		fi
++	fi
++
++	local mysqlAtLocalhost=
++	local mysqlAtLocalhostGrants=
++	# Install mysql@localhost user
++	if [ -n "$MARIADB_MYSQL_LOCALHOST_USER" ]; then
++		read -r -d '' mysqlAtLocalhost <<-EOSQL || true
++		CREATE USER mysql@localhost IDENTIFIED VIA unix_socket;
++		EOSQL
++		if [ -n "$MARIADB_MYSQL_LOCALHOST_GRANTS" ]; then
++			if [ "$MARIADB_MYSQL_LOCALHOST_GRANTS" != USAGE ]; then
++				mysql_warn "Excessive privileges ON *.* TO mysql@localhost facilitates risks to the confidentiality, integrity and availability of data stored"
++			fi
++			mysqlAtLocalhostGrants="GRANT ${MARIADB_MYSQL_LOCALHOST_GRANTS} ON *.* TO mysql@localhost;";
++		fi
++	fi
++
++	local createHealthCheckUsers
++	createHealthCheckUsers=$(create_healthcheck_users)
++
++	local rootLocalhostPass=
++	if [ -z "$MARIADB_ROOT_PASSWORD_HASH" ]; then
++		# handle MARIADB_ROOT_PASSWORD_HASH for root@localhost after /docker-entrypoint-initdb.d
++		rootLocalhostPass="SET PASSWORD FOR 'root'@'localhost'= PASSWORD('${rootPasswordEscaped}');"
++	fi
++
++	local createDatabase=
++	# Creates a custom database and user if specified
++	if [ -n "$MARIADB_DATABASE" ]; then
++		mysql_note "Creating database ${MARIADB_DATABASE}"
++		createDatabase="CREATE DATABASE IF NOT EXISTS \`$MARIADB_DATABASE\`;"
++	fi
++
++	local createUser=
++	local userGrants=
++	if  [ -n "$MARIADB_PASSWORD" ] || [ -n "$MARIADB_PASSWORD_HASH" ] && [ -n "$MARIADB_USER" ]; then
++		mysql_note "Creating user ${MARIADB_USER}"
++		if [ -n "$MARIADB_PASSWORD_HASH" ]; then
++			createUser="CREATE USER '$MARIADB_USER'@'$MARIADB_USER_HOST' IDENTIFIED BY PASSWORD '$MARIADB_PASSWORD_HASH';"
++		else
++			# SQL escape the user password, \ followed by '
++			local userPasswordEscaped
++			userPasswordEscaped=$(docker_sql_escape_string_literal "${MARIADB_PASSWORD}")
++			createUser="CREATE USER '$MARIADB_USER'@'$MARIADB_USER_HOST' IDENTIFIED BY '$userPasswordEscaped';"
++		fi
++
++		if [ -n "$MARIADB_DATABASE" ]; then
++			mysql_note "Giving user ${MARIADB_USER} access to schema ${MARIADB_DATABASE}"
++			userGrants="GRANT ALL ON \`${MARIADB_DATABASE//_/\\_}\`.* TO '$MARIADB_USER'@'$MARIADB_USER_HOST';"
++		fi
++	fi
++
++	# To create replica user
++	local createReplicaUser=
++	local changeMasterTo=
++	if  [ -n "$MARIADB_REPLICATION_USER" ] ; then
++		if [ -z "$MARIADB_MASTER_HOST" ]; then
++			# on master
++			mysql_note "Creating user ${MARIADB_REPLICATION_USER}"
++			createReplicaUser=$(create_replica_user)
++		else
++			# on replica
++			local rplPasswordEscaped
++			rplPasswordEscaped=$(docker_sql_escape_string_literal "${MARIADB_REPLICATION_PASSWORD}")
++			# SC cannot follow how MARIADB_MASTER_PORT is assigned a default value.
++			# shellcheck disable=SC2153
++			changeMasterTo="CHANGE MASTER TO MASTER_HOST='$MARIADB_MASTER_HOST', MASTER_USER='$MARIADB_REPLICATION_USER', MASTER_PASSWORD='$rplPasswordEscaped', MASTER_PORT=$MARIADB_MASTER_PORT, MASTER_CONNECT_RETRY=10;"
++		fi
++	fi
++
++	mysql_note "Securing system users (equivalent to running mysql_secure_installation)"
++	# tell docker_process_sql to not use MARIADB_ROOT_PASSWORD since it is just now being set
++	# --binary-mode to save us from the semi-mad users go out of their way to confuse the encoding.
++	docker_process_sql --dont-use-mysql-root-password --database=mysql --binary-mode <<-EOSQL
++		-- Securing system users shouldn't be replicated
++		SET @orig_sql_log_bin= @@SESSION.SQL_LOG_BIN;
++		SET @@SESSION.SQL_LOG_BIN=0;
++                -- we need the SQL_MODE NO_BACKSLASH_ESCAPES mode to be clear for the password to be set
++		SET @@SESSION.SQL_MODE=REPLACE(@@SESSION.SQL_MODE, 'NO_BACKSLASH_ESCAPES', '');
++
++		DROP USER IF EXISTS root@'127.0.0.1', root@'::1';
++		EXECUTE IMMEDIATE CONCAT('DROP USER IF EXISTS root@\'', @@hostname,'\'');
++
++		${rootLocalhostPass}
++		${rootCreate}
++		${mysqlAtLocalhost}
++		${mysqlAtLocalhostGrants}
++		${createHealthCheckUsers}
++		-- end of securing system users, rest of init now...
++		SET @@SESSION.SQL_LOG_BIN=@orig_sql_log_bin;
++		-- create users/databases
++		${createDatabase}
++		${createUser}
++		${createReplicaUser}
++		${userGrants}
++
++		${changeMasterTo}
++	EOSQL
++}
++```
++
++## Lines 508-564
++
++```bash
++# create a new installation
++docker_mariadb_init()
++{
++
++	# check dir permissions to reduce likelihood of half-initialized database
++	ls /docker-entrypoint-initdb.d/ > /dev/null
++
++	if [ -n "$DATABASE_INIT_FROM_BACKUP" ]; then
++		shopt -s dotglob
++		for file in /docker-entrypoint-initdb.d/*.tar{.gz,.xz,.zst}; do
++			mkdir -p "$DATADIR"/.init
++			tar --auto-compress --extract --file "$file" --directory="$DATADIR"/.init
++			mariadb-backup --target-dir="$DATADIR"/.init --datadir="$DATADIR"/.restore --move-back
++
++			mv "$DATADIR"/.restore/** "$DATADIR"/
++			if [ -f "$DATADIR/.init/backup-my.cnf" ]; then
++				mv "$DATADIR/.init/backup-my.cnf" "$DATADIR/.my.cnf"
++				mysql_note "Adding startup configuration:"
++				my_print_defaults --defaults-file="$DATADIR/.my.cnf" --mariadbd
++			fi
++			rm -rf "$DATADIR"/.init "$DATADIR"/.restore
++			if [ "$(id -u)" = "0" ]; then
++				# this will cause less disk access than `chown -R`
++				find "$DATADIR" \! -user mysql \( -exec chown mysql: '{}' + -o -true \)
++			fi
++		done
++		if _check_if_upgrade_is_needed; then
++			docker_mariadb_upgrade "$@"
++		fi
++		return
++	fi
++	docker_init_database_dir "$@"
++
++	mysql_note "Starting temporary server"
++	docker_temp_server_start "$@"
++	mysql_note "Temporary server started."
++
++	docker_setup_db
++	docker_process_init_files /docker-entrypoint-initdb.d/*
++	# Wait until after /docker-entrypoint-initdb.d is performed before setting
++	# root@localhost password to a hash we don't know the password for.
++	if [ -n "${MARIADB_ROOT_PASSWORD_HASH}" ]; then
++		mysql_note "Setting root@localhost password hash"
++		docker_process_sql --dont-use-mysql-root-password --binary-mode <<-EOSQL
++			SET @@SESSION.SQL_LOG_BIN=0;
++			SET PASSWORD FOR 'root'@'localhost'= '${MARIADB_ROOT_PASSWORD_HASH}';
++		EOSQL
++	fi
++
++	mysql_note "Stopping temporary server"
++	docker_temp_server_stop
++	mysql_note "Temporary server stopped"
++
++	echo
++	mysql_note "MariaDB init process done. Ready for start up."
++	echo
++}
++```
++
++## Lines 678-724
++
++```bash
++_main() {
++	# if command starts with an option, prepend mariadbd
++	if [ "${1:0:1}" = '-' ]; then
++		set -- mariadbd "$@"
++	fi
++
++	#ENDOFSUBSTITUTIONS
++	# skip setup if they aren't running mysqld or want an option that stops mysqld
++	if [ "$1" = 'mariadbd' ] || [ "$1" = 'mysqld' ] && ! _mysql_want_help "$@"; then
++		mysql_note "Entrypoint script for MariaDB Server ${MARIADB_VERSION} started."
++
++		mysql_check_config "$@"
++		# Load various environment variables
++		docker_setup_env "$@"
++		docker_create_db_directories
++
++		# If container is started as root user, restart as dedicated mysql user
++		if [ "$(id -u)" = "0" ]; then
++			mysql_note "Switching to dedicated user 'mysql'"
++			exec gosu mysql "${BASH_SOURCE[0]}" "$@"
++		fi
++
++		# there's no database, so it needs to be initialized
++		if [ -z "$DATABASE_ALREADY_EXISTS" ]; then
++			docker_verify_minimum_env
++
++			docker_mariadb_init "$@"
++		# MDEV-27636 mariadb_upgrade --check-if-upgrade-is-needed cannot be run offline
++		#elif mariadb-upgrade --check-if-upgrade-is-needed; then
++		elif _check_if_upgrade_is_needed; then
++			docker_mariadb_upgrade "$@"
++		fi
++		for password_var in ROOT_ REPLICATION_ ''; do
++			unset MARIADB_${password_var}PASSWORD MARIADB_${password_var}PASSWORD_HASH \
++				MYSQL_${password_var}PASSWORD \
++				MARIADB_${password_var}FILE MYSQL_${password_var}FILE
++		done
++		unset MYSQL_ROOT_HOST MYSQL_ROOT_HOST_FILE \
++			MARIADB_ROOT_HOST MARIADB_ROOT_HOST_FILE
++	fi
++	exec "$@"
++}
++
++# If we are sourced from elsewhere, don't perform any further actions
++if ! _is_sourced; then
++	_main "$@"
++fi
++```
+diff --git a/deploy/vendor/mariadb-10.11/healthcheck.sh.source.md b/deploy/vendor/mariadb-10.11/healthcheck.sh.source.md
+new file mode 100644
+--- /dev/null
++++ b/deploy/vendor/mariadb-10.11/healthcheck.sh.source.md
+@@ -0,0 +1,263 @@
++# MariaDB upstream 10.11/healthcheck.sh
++
++Unmodified source excerpts from MariaDB/mariadb-docker at commit `bdfe641466a5312bb97d06a1a4e1fb411c49e6b6`.
++These are source evidence, not a runnable replacement script. Omitted sections are outside the listed ranges.
++Upstream source is distributed under GNU GPL version 2; see [LICENSE](LICENSE).
++
++Source: https://github.com/MariaDB/mariadb-docker/blob/bdfe641466a5312bb97d06a1a4e1fb411c49e6b6/10.11/healthcheck.sh
++
++## Lines 1-116
++
++```bash
++#!/bin/bash
++#
++# Healthcheck script for MariaDB
++#
++# Runs various tests on the MariaDB server to check its health. Pass the tests
++# to run as arguments. If all tests succeed, the server is considered healthy,
++# otherwise it's not.
++#
++# Arguments are processed in strict order. Set replication_* options before
++# the --replication option. This allows a different set of replication checks
++# on different connections.
++#
++# --su{=|-mysql} is option to run the healthcheck as a different unix user.
++# Useful if mysql@localhost user exists with unix socket authentication
++# Using this option disregards previous options set, so should usually be the
++# first option.
++#
++# Some tests require SQL privileges.
++#
++# TEST                      MINIMUM GRANTS REQUIRED
++# connect                   none*
++# innodb_initialized        USAGE
++# innodb_buffer_pool_loaded USAGE
++# galera_online             USAGE
++# galera_ready              USAGE
++# replication               REPLICATION_CLIENT (<10.5)or REPLICA MONITOR (10.5+)
++# mariadbupgrade            none, however unix user permissions on datadir
++#
++# The SQL user used is the default for the mariadb client. This can be the unix user
++# if no user(or password) is set in the [mariadb-client] section of a configuration
++# file. --defaults-{file,extra-file,group-suffix} can specify a file/configuration
++# different from elsewhere.
++#
++# Note * though denied error message will result in error log without
++#      any permissions. USAGE recommend to avoid this.
++
++set -eo pipefail
++
++_process_sql()
++{
++	mariadb ${nodefaults:+--no-defaults} \
++		${def['file']:+--defaults-file=${def['file']}} \
++		${def['extra_file']:+--defaults-extra-file=${def['extra_file']}} \
++		${def['group_suffix']:+--defaults-group-suffix=${def['group_suffix']}} \
++		--protocol socket \
++		-B "$@"
++}
++
++# TESTS
++
++
++# CONNECT
++#
++# Tests that a connection can be made over TCP, the final state
++# of the entrypoint and is listening. The authentication used
++# isn't tested.
++connect()
++{
++	local s
++	# short cut mechanism, to work with --require-secure-transport
++	s=$(_process_sql --skip-column-names -e 'select @@skip_networking')
++	case "$s" in
++		0|1)
++			connect_s=$s
++			return "$s";
++			;;
++	esac
++	# falling back to tcp if there wasn't a connection answer.
++	s=$(mariadb ${nodefaults:+--no-defaults} \
++		${def['file']:+--defaults-file=${def['file']}} \
++		${def['extra_file']:+--defaults-extra-file=${def['extra_file']}}  \
++		${def['group_suffix']:+--defaults-group-suffix=${def['group_suffix']}}  \
++		-h localhost --protocol tcp \
++		--skip-column-names --batch --skip-print-query-on-error \
++		-e 'select @@skip_networking' 2>&1)
++
++	case "$s" in
++		1)      # skip-networking=1 (no network)
++			;&
++		ERROR\ 2002\ \(HY000\):*)
++			# cannot connect
++			connect_s=1
++			;;
++		0)      # skip-networking=0
++			;&
++		ERROR\ 1820\ \(HY000\)*) # password expire
++			;&
++		ERROR\ 4151\ \(HY000\):*) # account locked
++			;&
++		ERROR\ 1226\ \(42000\)*) # resource limit exceeded
++			;&
++		ERROR\ 1[0-9][0-9][0-9]\ \(28000\):*)
++			# grep access denied and other 28000 client errors - we did connect
++			connect_s=0
++			;;
++		*)
++			>&2 echo "Unknown error $s"
++			connect_s=1
++			;;
++	esac
++	return $connect_s
++}
++
++# INNODB_INITIALIZED
++#
++# This tests that the crash recovery of InnoDB has completed
++# along with all the other things required to make it to a healthy
++# operational state. Note this may return true in the early
++# states of initialization. Use with a connect test to avoid
++# these false positives.
++innodb_initialized()
++{
++	local s
++	s=$(_process_sql --skip-column-names -e "select 1 from information_schema.ENGINES WHERE engine='innodb' AND support in ('YES', 'DEFAULT', 'ENABLED')")
++	[ "$s" == 1 ]
++}
++```
++
++## Lines 243-260
++
++```bash
++# MAIN
++
++if [ $# -eq 0 ]; then
++	echo "At least one argument required" >&2
++	exit 1
++fi
++
++#ENDOFSUBSTITUTIONS
++# Marks the end of mysql -> mariadb name changes in 10.6+
++# Global variables used by tests
++declare -A repl
++declare -A def
++nodefaults=
++connect_s=
++datadir=/var/lib/mysql
++if [ -f $datadir/.my-healthcheck.cnf ]; then
++	def['extra_file']=$datadir/.my-healthcheck.cnf
++fi
++```
++
++## Lines 287-393
++
++```bash
++_test_exists() {
++    declare -F "$1" > /dev/null
++    return $?
++}
++
++while [ $# -gt 0 ]; do
++	case "$1" in
++		--su=*)
++			u="${1#*=}"
++			shift
++			exec gosu "${u}" "${BASH_SOURCE[0]}" "$@"
++			;;
++		--su)
++			shift
++			u=$1
++			shift
++			exec gosu "$u" "${BASH_SOURCE[0]}" "$@"
++			;;
++		--su-mysql)
++			shift
++			exec gosu mysql "${BASH_SOURCE[0]}" "$@"
++			;;
++		--replication_*=*)
++			# Change the n to what is between _ and = and make lower case
++			n=${1#*_}
++			n=${n%%=*}
++			n=${n,,*}
++			# v is after the =
++			v=${1#*=}
++			repl[$n]=$v
++			_repl_param_check "$n"
++			;;
++		--replication_*)
++			# Without =, look for a non --option next as the value,
++			# otherwise treat it as an "enable", just equate to 1.
++			# Clearing option is possible with "--replication_X="
++			n=${1#*_}
++			n=${n,,*}
++			if [ "${2:0:2}" == '--' ]; then
++				repl[$n]=1
++			else
++				repl[$n]=$2
++				shift
++			fi
++			_repl_param_check "$n"
++			;;
++		--datadir=*)
++			datadir=${1#*=}
++			;;
++		--datadir)
++			shift
++			datadir=${1}
++			;;
++		--no-defaults)
++			def=()
++			nodefaults=1
++			;;
++		--defaults-file=*|--defaults-extra-file=*|--defaults-group-suffix=*)
++			n=${1:11} # length --defaults-
++			n=${n%%=*}
++			n=${n//-/_}
++			# v is after the =
++			v=${1#*=}
++			def[$n]=$v
++			nodefaults=
++			;;
++		--defaults-file|--defaults-extra-file|--defaults-group-suffix)
++			n=${1:11} # length --defaults-
++			n=${n//-/_}
++			if [ "${2:0:2}" == '--' ]; then
++				def[$n]=""
++			else
++				def[$n]=$2
++				shift
++			fi
++			nodefaults=
++			;;
++		--no-connect)
++			# used for /docker-entrypoint-initdb.d scripts
++			# where you definitely don't want a connection test
++			connect_s=0
++			;;
++		--*)
++			test=${1#--}
++			;;
++		*)
++			echo "Unknown healthcheck option $1" >&2
++			exit 1
++	esac
++	if [ -n "$test" ]; then
++		if ! _test_exists "$test" ; then
++			echo "healthcheck unknown option or test '$test'" >&2
++			exit 1
++		elif ! "$test"; then
++			echo "healthcheck $test failed" >&2
++			exit 1
++		fi
++		test=
++	fi
++	shift
++done
++if [ "$connect_s" != "0" ]; then
++	# we didn't pass a connect test, so the current success status is suspicious
++	# return what connect thinks.
++	connect
++	exit $?
++fi
++```
+diff --git a/deploy/vendor/mariadb-10.11/Dockerfile.source.md b/deploy/vendor/mariadb-10.11/Dockerfile.source.md
+new file mode 100644
+--- /dev/null
++++ b/deploy/vendor/mariadb-10.11/Dockerfile.source.md
+@@ -0,0 +1,80 @@
++# MariaDB upstream 10.11/Dockerfile
++
++Unmodified source excerpts from MariaDB/mariadb-docker at commit `bdfe641466a5312bb97d06a1a4e1fb411c49e6b6`.
++These are source evidence, not a runnable replacement script. Omitted sections are outside the listed ranges.
++Upstream source is distributed under GNU GPL version 2; see [LICENSE](LICENSE).
++
++Source: https://github.com/MariaDB/mariadb-docker/blob/bdfe641466a5312bb97d06a1a4e1fb411c49e6b6/10.11/Dockerfile
++
++## Lines 77-144
++
++```dockerfile
++      org.opencontainers.image.licenses="GPL-2.0" \
++      org.opencontainers.image.source="https://github.com/MariaDB/mariadb-docker" \
++      org.opencontainers.image.vendor="MariaDB Community" \
++      org.opencontainers.image.version="10.11.19" \
++      org.opencontainers.image.url="https://github.com/MariaDB/mariadb-docker"
++
++# bashbrew-architectures: amd64 arm64v8 ppc64le s390x
++ARG MARIADB_VERSION=1:10.11.19+maria~ubu2204
++ENV MARIADB_VERSION $MARIADB_VERSION
++# release-status:Stable
++# release-support-type:Long Term Support
++# (https://downloads.mariadb.org/rest-api/mariadb/)
++
++# Allowing overriding of REPOSITORY, a URL that includes suite and component for testing and Enterprise Versions
++ARG REPOSITORY="http://archive.mariadb.org/mariadb-10.11.19/repo/ubuntu/ jammy main main/debug"
++
++RUN set -e;\
++	echo "deb ${REPOSITORY}" > /etc/apt/sources.list.d/mariadb.list; \
++	{ \
++		echo 'Package: *'; \
++		echo 'Pin: release o=MariaDB'; \
++		echo 'Pin-Priority: 999'; \
++	} > /etc/apt/preferences.d/mariadb
++# add repository pinning to make sure dependencies from this MariaDB repo are preferred over Debian dependencies
++#  libmariadbclient18 : Depends: libmysqlclient18 (= 5.5.42+maria-1~wheezy) but 5.5.43-0+deb7u1 is to be installed
++
++# the "/var/lib/mysql" stuff here is because the mysql-server postinst doesn't have an explicit way to disable the mysql_install_db codepath besides having a database already "configured" (ie, stuff in /var/lib/mysql/mysql)
++# also, we set debconf keys to make APT a little quieter
++# hadolint ignore=DL3015
++RUN set -ex; \
++	{ \
++		echo "mariadb-server" mysql-server/root_password password 'unused'; \
++		echo "mariadb-server" mysql-server/root_password_again password 'unused'; \
++	} | debconf-set-selections; \
++	apt-get update; \
++# postinst script creates a datadir, so avoid creating it by faking its existence.
++	mkdir -p /var/lib/mysql/mysql ; touch /var/lib/mysql/mysql/user.frm ; \
++# mariadb-backup is installed at the same time so that `mysql-common` is only installed once from just mariadb repos
++	apt-get install -y --no-install-recommends mariadb-server="$MARIADB_VERSION" mariadb-backup socat \
++	; \
++	rm -rf /var/lib/apt/lists/*; \
++# purge and re-create /var/lib/mysql with appropriate ownership
++	rm -rf /var/lib/mysql /etc/mysql/mariadb.conf.d/50-mysqld_safe.cnf; \
++	mkdir -p /var/lib/mysql /run/mysqld; \
++	chown -R mysql:mysql /var/lib/mysql /run/mysqld; \
++# ensure that /run/mysqld (used for socket and lock files) is writable regardless of the UID our mysqld instance ends up having at runtime
++	chmod 1777 /run/mysqld; \
++# comment out a few problematic configuration values
++	find /etc/mysql/ -name '*.cnf' -print0 \
++		| xargs -0 grep -lZE '^(bind-address|log|user\s)' \
++		| xargs -rt -0 sed -Ei 's/^(bind-address|log|user\s)/#&/'; \
++# don't reverse lookup hostnames, they are usually another container
++	printf "[mariadb]\nhost-cache-size=0\nskip-name-resolve\n" > /etc/mysql/mariadb.conf.d/05-skipcache.cnf; \
++# Issue #327 Correct order of reading directories /etc/mysql/mariadb.conf.d before /etc/mysql/conf.d (mount-point per documentation)
++	if [ -L /etc/mysql/my.cnf ]; then \
++# 10.5+
++		sed -i -e '/includedir/ {N;s/\(.*\)\n\(.*\)/\n\2\n\1/}' /etc/mysql/mariadb.cnf; \
++	fi
++
++
++VOLUME /var/lib/mysql
++
++COPY healthcheck.sh /usr/local/bin/healthcheck.sh
++COPY docker-entrypoint.sh /usr/local/bin/
++ENTRYPOINT ["docker-entrypoint.sh"]
++
++EXPOSE 3306
++CMD ["mariadbd"]
++```
+diff --git a/deploy/vendor/mariadb-10.11/LICENSE b/deploy/vendor/mariadb-10.11/LICENSE
+new file mode 100644
+--- /dev/null
++++ b/deploy/vendor/mariadb-10.11/LICENSE
+@@ -0,0 +1,339 @@
++		    GNU GENERAL PUBLIC LICENSE
++		       Version 2, June 1991
++
++ Copyright (C) 1989, 1991 Free Software Foundation, Inc.,
++ 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
++ Everyone is permitted to copy and distribute verbatim copies
++ of this license document, but changing it is not allowed.
++
++			    Preamble
++
++  The licenses for most software are designed to take away your
++freedom to share and change it.  By contrast, the GNU General Public
++License is intended to guarantee your freedom to share and change free
++software--to make sure the software is free for all its users.  This
++General Public License applies to most of the Free Software
++Foundation's software and to any other program whose authors commit to
++using it.  (Some other Free Software Foundation software is covered by
++the GNU Lesser General Public License instead.)  You can apply it to
++your programs, too.
++
++  When we speak of free software, we are referring to freedom, not
++price.  Our General Public Licenses are designed to make sure that you
++have the freedom to distribute copies of free software (and charge for
++this service if you wish), that you receive source code or can get it
++if you want it, that you can change the software or use pieces of it
++in new free programs; and that you know you can do these things.
++
++  To protect your rights, we need to make restrictions that forbid
++anyone to deny you these rights or to ask you to surrender the rights.
++These restrictions translate to certain responsibilities for you if you
++distribute copies of the software, or if you modify it.
++
++  For example, if you distribute copies of such a program, whether
++gratis or for a fee, you must give the recipients all the rights that
++you have.  You must make sure that they, too, receive or can get the
++source code.  And you must show them these terms so they know their
++rights.
++
++  We protect your rights with two steps: (1) copyright the software, and
++(2) offer you this license which gives you legal permission to copy,
++distribute and/or modify the software.
++
++  Also, for each author's protection and ours, we want to make certain
++that everyone understands that there is no warranty for this free
++software.  If the software is modified by someone else and passed on, we
++want its recipients to know that what they have is not the original, so
++that any problems introduced by others will not reflect on the original
++authors' reputations.
++
++  Finally, any free program is threatened constantly by software
++patents.  We wish to avoid the danger that redistributors of a free
++program will individually obtain patent licenses, in effect making the
++program proprietary.  To prevent this, we have made it clear that any
++patent must be licensed for everyone's free use or not licensed at all.
++
++  The precise terms and conditions for copying, distribution and
++modification follow.
++
++		    GNU GENERAL PUBLIC LICENSE
++   TERMS AND CONDITIONS FOR COPYING, DISTRIBUTION AND MODIFICATION
++
++  0. This License applies to any program or other work which contains
++a notice placed by the copyright holder saying it may be distributed
++under the terms of this General Public License.  The "Program", below,
++refers to any such program or work, and a "work based on the Program"
++means either the Program or any derivative work under copyright law:
++that is to say, a work containing the Program or a portion of it,
++either verbatim or with modifications and/or translated into another
++language.  (Hereinafter, translation is included without limitation in
++the term "modification".)  Each licensee is addressed as "you".
++
++Activities other than copying, distribution and modification are not
++covered by this License; they are outside its scope.  The act of
++running the Program is not restricted, and the output from the Program
++is covered only if its contents constitute a work based on the
++Program (independent of having been made by running the Program).
++Whether that is true depends on what the Program does.
++
++  1. You may copy and distribute verbatim copies of the Program's
++source code as you receive it, in any medium, provided that you
++conspicuously and appropriately publish on each copy an appropriate
++copyright notice and disclaimer of warranty; keep intact all the
++notices that refer to this License and to the absence of any warranty;
++and give any other recipients of the Program a copy of this License
++along with the Program.
++
++You may charge a fee for the physical act of transferring a copy, and
++you may at your option offer warranty protection in exchange for a fee.
++
++  2. You may modify your copy or copies of the Program or any portion
++of it, thus forming a work based on the Program, and copy and
++distribute such modifications or work under the terms of Section 1
++above, provided that you also meet all of these conditions:
++
++    a) You must cause the modified files to carry prominent notices
++    stating that you changed the files and the date of any change.
++
++    b) You must cause any work that you distribute or publish, that in
++    whole or in part contains or is derived from the Program or any
++    part thereof, to be licensed as a whole at no charge to all third
++    parties under the terms of this License.
++
++    c) If the modified program normally reads commands interactively
++    when run, you must cause it, when started running for such
++    interactive use in the most ordinary way, to print or display an
++    announcement including an appropriate copyright notice and a
++    notice that there is no warranty (or else, saying that you provide
++    a warranty) and that users may redistribute the program under
++    these conditions, and telling the user how to view a copy of this
++    License.  (Exception: if the Program itself is interactive but
++    does not normally print such an announcement, your work based on
++    the Program is not required to print an announcement.)
++
++These requirements apply to the modified work as a whole.  If
++identifiable sections of that work are not derived from the Program,
++and can be reasonably considered independent and separate works in
++themselves, then this License, and its terms, do not apply to those
++sections when you distribute them as separate works.  But when you
++distribute the same sections as part of a whole which is a work based
++on the Program, the distribution of the whole must be on the terms of
++this License, whose permissions for other licensees extend to the
++entire whole, and thus to each and every part regardless of who wrote it.
++
++Thus, it is not the intent of this section to claim rights or contest
++your rights to work written entirely by you; rather, the intent is to
++exercise the right to control the distribution of derivative or
++collective works based on the Program.
++
++In addition, mere aggregation of another work not based on the Program
++with the Program (or with a work based on the Program) on a volume of
++a storage or distribution medium does not bring the other work under
++the scope of this License.
++
++  3. You may copy and distribute the Program (or a work based on it,
++under Section 2) in object code or executable form under the terms of
++Sections 1 and 2 above provided that you also do one of the following:
++
++    a) Accompany it with the complete corresponding machine-readable
++    source code, which must be distributed under the terms of Sections
++    1 and 2 above on a medium customarily used for software interchange; or,
++
++    b) Accompany it with a written offer, valid for at least three
++    years, to give any third party, for a charge no more than your
++    cost of physically performing source distribution, a complete
++    machine-readable copy of the corresponding source code, to be
++    distributed under the terms of Sections 1 and 2 above on a medium
++    customarily used for software interchange; or,
++
++    c) Accompany it with the information you received as to the offer
++    to distribute corresponding source code.  (This alternative is
++    allowed only for noncommercial distribution and only if you
++    received the program in object code or executable form with such
++    an offer, in accord with Subsection b above.)
++
++The source code for a work means the preferred form of the work for
++making modifications to it.  For an executable work, complete source
++code means all the source code for all modules it contains, plus any
++associated interface definition files, plus the scripts used to
++control compilation and installation of the executable.  However, as a
++special exception, the source code distributed need not include
++anything that is normally distributed (in either source or binary
++form) with the major components (compiler, kernel, and so on) of the
++operating system on which the executable runs, unless that component
++itself accompanies the executable.
++
++If distribution of executable or object code is made by offering
++access to copy from a designated place, then offering equivalent
++access to copy the source code from the same place counts as
++distribution of the source code, even though third parties are not
++compelled to copy the source along with the object code.
++
++  4. You may not copy, modify, sublicense, or distribute the Program
++except as expressly provided under this License.  Any attempt
++otherwise to copy, modify, sublicense or distribute the Program is
++void, and will automatically terminate your rights under this License.
++However, parties who have received copies, or rights, from you under
++this License will not have their licenses terminated so long as such
++parties remain in full compliance.
++
++  5. You are not required to accept this License, since you have not
++signed it.  However, nothing else grants you permission to modify or
++distribute the Program or its derivative works.  These actions are
++prohibited by law if you do not accept this License.  Therefore, by
++modifying or distributing the Program (or any work based on the
++Program), you indicate your acceptance of this License to do so, and
++all its terms and conditions for copying, distributing or modifying
++the Program or works based on it.
++
++  6. Each time you redistribute the Program (or any work based on the
++Program), the recipient automatically receives a license from the
++original licensor to copy, distribute or modify the Program subject to
++these terms and conditions.  You may not impose any further
++restrictions on the recipients' exercise of the rights granted herein.
++You are not responsible for enforcing compliance by third parties to
++this License.
++
++  7. If, as a consequence of a court judgment or allegation of patent
++infringement or for any other reason (not limited to patent issues),
++conditions are imposed on you (whether by court order, agreement or
++otherwise) that contradict the conditions of this License, they do not
++excuse you from the conditions of this License.  If you cannot
++distribute so as to satisfy simultaneously your obligations under this
++License and any other pertinent obligations, then as a consequence you
++may not distribute the Program at all.  For example, if a patent
++license would not permit royalty-free redistribution of the Program by
++all those who receive copies directly or indirectly through you, then
++the only way you could satisfy both it and this License would be to
++refrain entirely from distribution of the Program.
++
++If any portion of this section is held invalid or unenforceable under
++any particular circumstance, the balance of the section is intended to
++apply and the section as a whole is intended to apply in other
++circumstances.
++
++It is not the purpose of this section to induce you to infringe any
++patents or other property right claims or to contest validity of any
++such claims; this section has the sole purpose of protecting the
++integrity of the free software distribution system, which is
++implemented by public license practices.  Many people have made
++generous contributions to the wide range of software distributed
++through that system in reliance on consistent application of that
++system; it is up to the author/donor to decide if he or she is willing
++to distribute software through any other system and a licensee cannot
++impose that choice.
++
++This section is intended to make thoroughly clear what is believed to
++be a consequence of the rest of this License.
++
++  8. If the distribution and/or use of the Program is restricted in
++certain countries either by patents or by copyrighted interfaces, the
++original copyright holder who places the Program under this License
++may add an explicit geographical distribution limitation excluding
++those countries, so that distribution is permitted only in or among
++countries not thus excluded.  In such case, this License incorporates
++the limitation as if written in the body of this License.
++
++  9. The Free Software Foundation may publish revised and/or new versions
++of the General Public License from time to time.  Such new versions will
++be similar in spirit to the present version, but may differ in detail to
++address new problems or concerns.
++
++Each version is given a distinguishing version number.  If the Program
++specifies a version number of this License which applies to it and "any
++later version", you have the option of following the terms and conditions
++either of that version or of any later version published by the Free
++Software Foundation.  If the Program does not specify a version number of
++this License, you may choose any version ever published by the Free Software
++Foundation.
++
++  10. If you wish to incorporate parts of the Program into other free
++programs whose distribution conditions are different, write to the author
++to ask for permission.  For software which is copyrighted by the Free
++Software Foundation, write to the Free Software Foundation; we sometimes
++make exceptions for this.  Our decision will be guided by the two goals
++of preserving the free status of all derivatives of our free software and
++of promoting the sharing and reuse of software generally.
++
++			    NO WARRANTY
++
++  11. BECAUSE THE PROGRAM IS LICENSED FREE OF CHARGE, THERE IS NO WARRANTY
++FOR THE PROGRAM, TO THE EXTENT PERMITTED BY APPLICABLE LAW.  EXCEPT WHEN
++OTHERWISE STATED IN WRITING THE COPYRIGHT HOLDERS AND/OR OTHER PARTIES
++PROVIDE THE PROGRAM "AS IS" WITHOUT WARRANTY OF ANY KIND, EITHER EXPRESSED
++OR IMPLIED, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
++MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE.  THE ENTIRE RISK AS
++TO THE QUALITY AND PERFORMANCE OF THE PROGRAM IS WITH YOU.  SHOULD THE
++PROGRAM PROVE DEFECTIVE, YOU ASSUME THE COST OF ALL NECESSARY SERVICING,
++REPAIR OR CORRECTION.
++
++  12. IN NO EVENT UNLESS REQUIRED BY APPLICABLE LAW OR AGREED TO IN WRITING
++WILL ANY COPYRIGHT HOLDER, OR ANY OTHER PARTY WHO MAY MODIFY AND/OR
++REDISTRIBUTE THE PROGRAM AS PERMITTED ABOVE, BE LIABLE TO YOU FOR DAMAGES,
++INCLUDING ANY GENERAL, SPECIAL, INCIDENTAL OR CONSEQUENTIAL DAMAGES ARISING
++OUT OF THE USE OR INABILITY TO USE THE PROGRAM (INCLUDING BUT NOT LIMITED
++TO LOSS OF DATA OR DATA BEING RENDERED INACCURATE OR LOSSES SUSTAINED BY
++YOU OR THIRD PARTIES OR A FAILURE OF THE PROGRAM TO OPERATE WITH ANY OTHER
++PROGRAMS), EVEN IF SUCH HOLDER OR OTHER PARTY HAS BEEN ADVISED OF THE
++POSSIBILITY OF SUCH DAMAGES.
++
++		     END OF TERMS AND CONDITIONS
++
++	    How to Apply These Terms to Your New Programs
++
++  If you develop a new program, and you want it to be of the greatest
++possible use to the public, the best way to achieve this is to make it
++free software which everyone can redistribute and change under these terms.
++
++  To do so, attach the following notices to the program.  It is safest
++to attach them to the start of each source file to most effectively
++convey the exclusion of warranty; and each file should have at least
++the "copyright" line and a pointer to where the full notice is found.
++
++    <one line to give the program's name and a brief idea of what it does.>
++    Copyright (C) <year>  <name of author>
++
++    This program is free software; you can redistribute it and/or modify
++    it under the terms of the GNU General Public License as published by
++    the Free Software Foundation; either version 2 of the License, or
++    (at your option) any later version.
++
++    This program is distributed in the hope that it will be useful,
++    but WITHOUT ANY WARRANTY; without even the implied warranty of
++    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++    GNU General Public License for more details.
++
++    You should have received a copy of the GNU General Public License along
++    with this program; if not, write to the Free Software Foundation, Inc.,
++    51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
++
++Also add information on how to contact you by electronic and paper mail.
++
++If the program is interactive, make it output a short notice like this
++when it starts in an interactive mode:
++
++    Gnomovision version 69, Copyright (C) year name of author
++    Gnomovision comes with ABSOLUTELY NO WARRANTY; for details type `show w'.
++    This is free software, and you are welcome to redistribute it
++    under certain conditions; type `show c' for details.
++
++The hypothetical commands `show w' and `show c' should show the appropriate
++parts of the General Public License.  Of course, the commands you use may
++be called something other than `show w' and `show c'; they could even be
++mouse-clicks or menu items--whatever suits your program.
++
++You should also get your employer (if you work as a programmer) or your
++school, if any, to sign a "copyright disclaimer" for the program, if
++necessary.  Here is a sample; alter the names:
++
++  Yoyodyne, Inc., hereby disclaims all copyright interest in the program
++  `Gnomovision' (which makes passes at compilers) written by James Hacker.
++
++  <signature of Ty Coon>, 1 April 1989
++  Ty Coon, President of Vice
++
++This General Public License does not permit incorporating your program into
++proprietary programs.  If your program is a subroutine library, you may
++consider it more useful to permit linking proprietary applications with the
++library.  If this is what you want to do, use the GNU Lesser General
++Public License instead of this License.
+diff --git a/deploy/vendor/mariadb-10.11/provenance.json b/deploy/vendor/mariadb-10.11/provenance.json
+new file mode 100644
+--- /dev/null
++++ b/deploy/vendor/mariadb-10.11/provenance.json
+@@ -0,0 +1,102 @@
++{
++  "repository": "https://github.com/MariaDB/mariadb-docker",
++  "commit": "bdfe641466a5312bb97d06a1a4e1fb411c49e6b6",
++  "commitDate": "2026-08-22T07:34:13Z",
++  "retrievedAt": "2026-09-18T13:39:57.873416+00:00",
++  "releaseLine": "10.11",
++  "sourceVersion": "10.11.19",
++  "scope": "Source contract snapshot for the MariaDB 10.11 line; no registry-image resolution or container execution was performed. Future patch contents are not attested.",
++  "license": {
++    "name": "GNU General Public License, version 2",
++    "url": "https://github.com/MariaDB/mariadb-docker/blob/bdfe641466a5312bb97d06a1a4e1fb411c49e6b6/LICENSE",
++    "file": "deploy/vendor/mariadb-10.11/LICENSE",
++    "sha256": "ab15fd526bd8dd18a9e77ebc139656bf4d33e97fc7238cd11bf60e2b9b8666c6"
++  },
++  "sources": [
++    {
++      "path": "10.11/docker-entrypoint.sh",
++      "url": "https://github.com/MariaDB/mariadb-docker/blob/bdfe641466a5312bb97d06a1a4e1fb411c49e6b6/10.11/docker-entrypoint.sh",
++      "fullSourceSha256": "e0ddaa7901a30c051487c5e8a31ff40edcf5c47bffe8f355c5227c9a4e8fcd9a",
++      "fullSourceBytes": 26774,
++      "excerptFile": "deploy/vendor/mariadb-10.11/docker-entrypoint.sh.source.md",
++      "excerptFileSha256": "d5ef0c65faa5e1cd512860c6b742f32e2450bbd23418e4deb71f9a8d1e2cbb87",
++      "ranges": [
++        {
++          "startLine": 1,
++          "endLine": 52,
++          "sha256": "569e3728b96912b144b81732526d9f142aac9df76d22a23d2d20180d499e0670"
++        },
++        {
++          "startLine": 121,
++          "endLine": 154,
++          "sha256": "832d8a947ea82f15ecf1c50bad461eebbd564379c5ece7bfdca2f396d6aafa61"
++        },
++        {
++          "startLine": 256,
++          "endLine": 296,
++          "sha256": "9365c7d85a65176425e0a69e0c214011ee492bd241248d0b7dd2eee0b2b132ee"
++        },
++        {
++          "startLine": 298,
++          "endLine": 327,
++          "sha256": "98e580874ef9415d956a7f498ab20ef509078cdae264ab11668f550eea299c6f"
++        },
++        {
++          "startLine": 342,
++          "endLine": 506,
++          "sha256": "1b55f0f312107c0f899528c24b9749b66006663d0f7ff0c1ffd8ce7ded1e203c"
++        },
++        {
++          "startLine": 508,
++          "endLine": 564,
++          "sha256": "0bab19e0fc30531f10af129e561d467ebddae699d299e4a5ba974e220acc018f"
++        },
++        {
++          "startLine": 678,
++          "endLine": 724,
++          "sha256": "dde51763a46038ca38d16f834413c10d5967f26f1e6975817a25550e027cf31e"
++        }
++      ]
++    },
++    {
++      "path": "10.11/healthcheck.sh",
++      "url": "https://github.com/MariaDB/mariadb-docker/blob/bdfe641466a5312bb97d06a1a4e1fb411c49e6b6/10.11/healthcheck.sh",
++      "fullSourceSha256": "80e2a5dc9e0a50c24842d9f093659a7f2417e9399554d8b13bd294575e15a626",
++      "fullSourceBytes": 10251,
++      "excerptFile": "deploy/vendor/mariadb-10.11/healthcheck.sh.source.md",
++      "excerptFileSha256": "80f0ec188f7a5bf23796ba4b1fb7f662909c7a388f3e556cb3bc51a77d752431",
++      "ranges": [
++        {
++          "startLine": 1,
++          "endLine": 116,
++          "sha256": "38be417db5bdf3d1afad4f9b6701776cd554357a3c74b347a2ab4d77b5fc53e3"
++        },
++        {
++          "startLine": 243,
++          "endLine": 260,
++          "sha256": "d2577850d22995b944f3caa8e5b62140b9e31fbd060d5c35c08bc3805ebec2c2"
++        },
++        {
++          "startLine": 287,
++          "endLine": 393,
++          "sha256": "80ee6c96c21320e2b3580f2a44df7a4f9d56c1b988b668824efe2e63d9109f06"
++        }
++      ]
++    },
++    {
++      "path": "10.11/Dockerfile",
++      "url": "https://github.com/MariaDB/mariadb-docker/blob/bdfe641466a5312bb97d06a1a4e1fb411c49e6b6/10.11/Dockerfile",
++      "fullSourceSha256": "2941ff3ace1f3b29fdab2576a0d647208a72f5348c30981c52a088839f252225",
++      "fullSourceBytes": 6686,
++      "excerptFile": "deploy/vendor/mariadb-10.11/Dockerfile.source.md",
++      "excerptFileSha256": "a418afa96689984501d60c90db00ec6e2f903f025b34dc3ab0108a92366dde8f",
++      "ranges": [
++        {
++          "startLine": 77,
++          "endLine": 144,
++          "sha256": "3f21025be39a629935e3492620a1f1989f3995e9a1b7d7f77b7f636ae5387e78"
++        }
++      ]
++    }
++  ]
++}
+diff --git a/deploy/vendor-compatibility.md b/deploy/vendor-compatibility.md
+new file mode 100644
+--- /dev/null
++++ b/deploy/vendor-compatibility.md
+@@ -0,0 +1,26 @@
++# MariaDB official image initialization contract
++
++The local primary-source snapshot is in [vendor/mariadb-10.11/provenance.json](vendor/mariadb-10.11/provenance.json).
++It records immutable upstream URLs, full-source hashes and exact excerpt ranges
++from MariaDB/mariadb-docker commit `bdfe641466a5312bb97d06a1a4e1fb411c49e6b6` (2026-08-22),
++whose 10.11 Dockerfile selects MariaDB 10.11.19. The extracts retain upstream
++code without edits; their GNU GPL version 2 license is included alongside them.
++
++[The entrypoint source](vendor/mariadb-10.11/docker-entrypoint.sh.source.md)
++contains the `_FILE` reader, legacy-prefix fallback and MARIADB-prefix precedence,
++setup calls for database/user/password, database/user SQL creation and execution,
++healthcheck-account creation, and the new-data-directory initialization dispatch.
++This covers the compose file's MYSQL_DATABASE, MYSQL_USER, MYSQL_PASSWORD_FILE
++and MARIADB_ROOT_PASSWORD_FILE settings without relying on this note as proof.
++
++[The healthcheck source](vendor/mariadb-10.11/healthcheck.sh.source.md)
++contains the SQL helper, connect and innodb_initialized tests, generated healthcheck
++credential loading, and full command-line dispatch. Connect checks server availability;
++innodb_initialized tests InnoDB readiness. Their combined failure exits are preserved.
++[The Dockerfile source](vendor/mariadb-10.11/Dockerfile.source.md) records the version,
++installation of both scripts, entrypoint and server command.
++
++This is source evidence for the release-line compatibility contract used by the
++isolated CI fixture. No database was started to produce it, and it does not attest
++a future image or patch. The fixture intentionally follows the 10.11 patch line;
++its requirements do not introduce an immutable-image deployment policy.

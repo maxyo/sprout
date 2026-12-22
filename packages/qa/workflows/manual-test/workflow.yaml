@@ -1,0 +1,109 @@
+dslVersion: 3
+name: manual-test
+description: Drives an exploratory manual-test session against a running HTTP target and returns a journal-backed report with a Postman collection.
+goal: Exercise one task against a running system and account for every request that was made.
+integrations:
+  source: gitlab
+  target: http-target
+assistantGuide:
+  summary: Have an AI tester exercise a running service over HTTP and produce a reproducible test report.
+  useWhen:
+    - The user asks to manually test, smoke test or exploratively test a running service.
+    - A task exists and someone must check how the deployed system actually behaves.
+  doNotUseWhen:
+    - The user wants the change reviewed rather than exercised; run "review" instead.
+    - No non-production HTTP target connection exists for the system.
+  sideEffects:
+    - Sends HTTP requests, including state-changing ones, to the bound test target.
+    - Creates a workflow-owned workspace and may check out a repository into it.
+  launchConditions:
+    - An http-target connection points at the system under test.
+inputSchema: sprout://contracts/manual-test-input
+outputSchema: sprout://contracts/manual-test-report
+agents:
+  include:
+    - ./agents
+runtimePolicy:
+  limits:
+    parallelSteps: 1
+steps:
+  charter:
+    tool: qa_plan_session
+    with:
+      task: ${inputs.task}
+      plan: ${inputs.plan}
+      integrations: ${inputs.integrations}
+      focus: ${inputs.focus}
+      limits: ${inputs.limits}
+
+  # The workspace is created unconditionally so the tester's mount always
+  # resolves. Without a code grant it simply stays empty, which the charter
+  # states, so the tester does not go looking for files that are not there.
+  storage:
+    tool: storage_create
+    with:
+      name: qa-test-workspace
+      description: Read-only checkout of the code under test.
+      type: docker
+      owner:
+        kind: workflow
+
+  # Code access is one unit, so it is decided once here rather than repeated as
+  # a condition on each step inside. The condition reads only `inputs`, so in the
+  # entrypoint it resolves before the run starts: without a gitlab entry the
+  # child is pruned and the run never requires a gitlab connection.
+  code:
+    workflow: manual-test-checkout
+    when: "${inputs.integrations.some((entry) => ((entry.provider === \"gitlab\")))}"
+    with:
+      code: ${steps.charter.output.code}
+      workspace:
+        storage:
+          id: ${steps.storage.output.storage.id}
+          name: ${steps.storage.output.storage.name}
+          owner:
+            kind: workflow
+            id: ${steps.storage.output.storage.owner.id}
+
+  # The tester session itself. It is a nested child on purpose: a persistedChild
+  # would journal its tool calls under its own run id, and this run could then
+  # not read back what its own tester did.
+  session:
+    workflow: manual-test-session
+    assert:
+      - message: The workspace must exist before the tester mounts it.
+        items:
+          - "${(steps.storage.output.storage.name === \"qa-test-workspace\")}"
+      - message: A requested checkout must settle before the tester reads the code.
+        items:
+          - "${memberOf(\"output\", steps.code)}"
+    with: ${steps.charter.output}
+
+  journal-final:
+    tool: qa_collect_journal
+    with:
+      claimedRequestCount: ${steps.session.output.attemptedRequestCount}
+      settleMs: 750
+      limit: 500
+
+  postman:
+    tool: qa_build_postman_collection
+    with:
+      journal: ${steps["journal-final"].output}
+      targetLabel: ${steps.charter.output.targetLabel}
+      targetUrl: ${steps.charter.output.targetUrl}
+
+  report:
+    tool: qa_finalize_report
+    with:
+      charter:
+        targetLabel: ${steps.charter.output.targetLabel}
+        swaggerUrl: ${steps.charter.output.swaggerUrl}
+        targetUrl: ${steps.charter.output.targetUrl}
+        contractDigest: ${steps.charter.output.contractDigest}
+        checks: ${steps.charter.output.checks}
+      journal: ${steps["journal-final"].output}
+      draft: ${steps.session.output}
+      logs: null
+      postman: ${steps.postman.output}
+returns: ${steps.report.output}

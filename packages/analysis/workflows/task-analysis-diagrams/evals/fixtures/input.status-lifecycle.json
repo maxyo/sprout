@@ -1,0 +1,190 @@
+{
+  "description": "Поддержать частичные возвраты по заказу.",
+  "draft": {
+    "summary": "Добавляем частичные возвраты: заказу нужен жизненный цикл возврата и новая сущность возврата.",
+    "goal": "Поддержать частичный возврат средств по заказу с прозрачными статусами.",
+    "landscape": {
+      "system": {
+        "name": "Сервис заказов",
+        "description": "Хранит заказы и их статусы."
+      },
+      "actors": [
+        {
+          "name": "Оператор поддержки",
+          "description": "Оформляет возвраты по обращению клиента."
+        }
+      ],
+      "externalSystems": [
+        {
+          "name": "Банк-эквайер",
+          "description": "Проводит возврат средств."
+        }
+      ]
+    },
+    "context": [
+      {
+        "statement": "Текущее поведение описано в документации сервиса.",
+        "citationIndices": [
+          0
+        ]
+      }
+    ],
+    "citations": [
+      {
+        "kind": "confluence",
+        "title": "Архитектура сервиса",
+        "url": "https://confluence.eval.invalid/pages/1001",
+        "locator": null
+      }
+    ],
+    "assumptions": [],
+    "openQuestions": [],
+    "decisions": [],
+    "options": [
+      {
+        "title": "Расширить статусы заказа",
+        "approach": "Добавить статусы refunding и partially_refunded в enum заказа и поле суммы возврата.",
+        "pros": [
+          "Понятная схема работы."
+        ],
+        "cons": [
+          "Требует доработки."
+        ],
+        "effort": "medium",
+        "risks": [],
+        "components": [
+          {
+            "name": "orders-module",
+            "type": "module",
+            "change": "changed",
+            "repository": "shop/order-service",
+            "responsibility": "Управляет статусами заказа."
+          },
+          {
+            "name": "orders-table",
+            "type": "datastore",
+            "change": "changed",
+            "repository": "shop/order-service",
+            "responsibility": "Таблица заказов."
+          }
+        ],
+        "dataChanges": [
+          {
+            "entity": "order",
+            "change": "changed",
+            "description": "Новые статусы и поле refunded_amount."
+          }
+        ]
+      },
+      {
+        "title": "Отдельная сущность возврата",
+        "approach": "Ввести сущность refund со своим жизненным циклом requested → processing → completed/failed; статус заказа вычисляется из возвратов.",
+        "pros": [
+          "Понятная схема работы."
+        ],
+        "cons": [
+          "Требует доработки."
+        ],
+        "effort": "medium",
+        "risks": [],
+        "components": [
+          {
+            "name": "orders-module",
+            "type": "module",
+            "change": "changed",
+            "repository": "shop/order-service",
+            "responsibility": "Вычисляет статус заказа по возвратам."
+          },
+          {
+            "name": "refunds-module",
+            "type": "module",
+            "change": "added",
+            "repository": "shop/order-service",
+            "responsibility": "Ведёт жизненный цикл возврата."
+          },
+          {
+            "name": "orders-table",
+            "type": "datastore",
+            "change": "changed",
+            "repository": "shop/order-service",
+            "responsibility": "Таблица заказов."
+          }
+        ],
+        "dataChanges": [
+          {
+            "entity": "order",
+            "change": "changed",
+            "description": "Статус вычисляется из возвратов."
+          },
+          {
+            "entity": "refund",
+            "change": "added",
+            "description": "Новая таблица возвратов с суммой и статусом."
+          }
+        ]
+      }
+    ],
+    "recommendedOptionIndex": 1,
+    "recommendationRationale": "Рекомендованный вариант проще в эксплуатации и быстрее в реализации.",
+    "workItems": [
+      {
+        "title": "Миграция: таблица refunds",
+        "description": "Новая таблица refunds.",
+        "repository": "shop/order-service",
+        "acceptanceCriteria": [
+          {
+            "description": "Миграция: таблица refunds: выполнено и покрыто тестами.",
+            "verification": null
+          }
+        ],
+        "requirements": [],
+        "constraints": [],
+        "dependsOnIndices": [],
+        "steps": [
+          "Реализовать: Миграция: таблица refunds.",
+          "Добавить тесты."
+        ]
+      },
+      {
+        "title": "Модуль возвратов и его статусы",
+        "description": "Жизненный цикл возврата.",
+        "repository": "shop/order-service",
+        "acceptanceCriteria": [
+          {
+            "description": "Модуль возвратов и его статусы: выполнено и покрыто тестами.",
+            "verification": null
+          }
+        ],
+        "requirements": [],
+        "constraints": [],
+        "dependsOnIndices": [
+          0
+        ],
+        "steps": [
+          "Реализовать: Модуль возвратов и его статусы.",
+          "Добавить тесты."
+        ]
+      },
+      {
+        "title": "Вычисление статуса заказа по возвратам",
+        "description": "Статус заказа из возвратов.",
+        "repository": "shop/order-service",
+        "acceptanceCriteria": [
+          {
+            "description": "Вычисление статуса заказа по возвратам: выполнено и покрыто тестами.",
+            "verification": null
+          }
+        ],
+        "requirements": [],
+        "constraints": [],
+        "dependsOnIndices": [
+          1
+        ],
+        "steps": [
+          "Реализовать: Вычисление статуса заказа по возвратам.",
+          "Добавить тесты."
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,23 @@
+dslVersion: 3
+name: fixture.partial-outcome-policy
+inputSchema: sprout://contracts/fixture-partial-outcome-input
+outputSchema: sprout://contracts/fixture-partial-outcome-output
+runtimePolicy:
+  retry:
+    readOnlyRetries: 0
+    mutationRetries: 0
+  dependencyWait:
+    maxSuspendedMs: 300000
+  exhaustion: partial_if_supported
+partialOutcome:
+  discriminatorPath: $.outcome
+  literal: partial
+  completedItemIdsPath: $.completedItemIds
+  missingItemIdsPath: $.missingItemIds
+steps:
+  partialResult:
+    value:
+      outcome: partial
+      completedItemIds: ${inputs.completedItemIds}
+      missingItemIds: ${inputs.missingItemIds}
+returns: ${steps.partialResult.output}

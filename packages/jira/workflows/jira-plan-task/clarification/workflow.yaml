@@ -1,0 +1,129 @@
+dslVersion: 3
+name: jira-intake-clarification
+description: Collects another durable clarification while retaining earlier Jira intake answers.
+integrations:
+  knowledge: confluence
+  source: gitlab
+  tracker: jira
+agents:
+  include: [ ../agents ]
+inputSchema:
+  type: object
+  additionalProperties: false
+  required: [ issueKey, observation, repository, baseRef, memoryContext, memoryDelivery, state ]
+  properties:
+    issueKey: { type: string, minLength: 1 }
+    observation: { $ref: 'sprout://contracts/jira-issue-observation' }
+    repository: { anyOf: [ { type: string }, { type: 'null' } ] }
+    baseRef: { anyOf: [ { type: string }, { type: 'null' } ] }
+    memoryContext: { type: string }
+    memoryDelivery:
+      type: object
+      additionalProperties: false
+      required: [ text, references ]
+      properties:
+        text: { type: string, description: Exact retained memory text forwarded to the agent. }
+        references:
+          type: array
+          description: Only records whose rendered fields survive the text budget.
+          items:
+            type: object
+            additionalProperties: false
+            required: [ entity, id ]
+            properties:
+              entity: { type: string, minLength: 1 }
+              id: { type: string, minLength: 1 }
+    state: { $ref: 'sprout://contracts/jira-intake-clarification-state' }
+outputSchema: sprout://contracts/jira-intake-clarification-state
+steps:
+  questions:
+    value: >-
+      ${(inputs.state.intake.missingInformation.some((question) => (question.blocking)) ? distinctBy(inputs.state.intake.missingInformation.filter((question) => (question.blocking)).map((question) => (({"id": deterministicUuid(({"question": question.question})), "prompt": question.question, "required": true}))), (question) => (question.prompt)) : [({"id": "requirements", "prompt": (((inputs.repository == null) && (inputs.state.intake.primaryRepository == null)) ? "Укажите GitLab-репозиторий, в котором нужно выполнить задачу." : "Какой результат должен получиться и как проверить, что задача выполнена?"), "required": true})])}
+  clarification:
+    questionSet:
+      idempotencyKey: "${(((\"jira-intake-round:\" + inputs.issueKey) + \":\") + deterministicUuid(inputs.state))}"
+      policy: first
+      timeoutMs: 86400000
+      onTimeout: fail
+      questions: ${steps.questions.output}
+  context:
+    with:
+      state: ${inputs.state}
+      questions: ${steps.questions.output}
+      answers: ${steps.clarification.output.answers}
+    code: |
+      const previousAnswers = inputs.state.answers.map(answer => ({
+        response: associateBy(inputs.state.questions, question => question.id, question => String(answer.response[question.id] ?? ""))
+      }));
+      const submittedAnswers = inputs.answers.map(answer => ({
+        response: associateBy(inputs.questions, question => question.id, question => {
+          const response = answer.response;
+          if (response === null || typeof response !== "object" || Array.isArray(response)) return "";
+          return String(response[question.id] ?? "");
+        })
+      }));
+      return {
+        questions: take(distinctBy([...inputs.state.questions, ...inputs.questions], question => question.id), 352),
+        answers: take([...previousAnswers, ...submittedAnswers], 11)
+      };
+    outputSchema:
+      type: object
+      additionalProperties: false
+      required:
+        - questions
+        - answers
+      properties:
+        questions:
+          type: array
+          maxItems: 352
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - id
+              - prompt
+              - required
+            properties:
+              id:
+                type: string
+                minLength: 1
+              prompt:
+                type: string
+                minLength: 1
+              required:
+                type: boolean
+        answers:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - response
+            properties:
+              response:
+                type: object
+                additionalProperties:
+                  type: string
+          maxItems: 11
+
+  intake:
+    agent: task-intake
+    memoryDelivery: ${[inputs.memoryDelivery]}
+    toolMode: read_only
+    delegates: [ '@sprout/jira/jira-master', '@sprout/confluence/confluence-master', '@sprout/scm/scm-master' ]
+    llm: { profile: smart }
+    with:
+      issueKey: ${inputs.issueKey}
+      issueUrl: ${inputs.observation.issueUrl}
+      task: ${inputs.observation.task}
+      relatedSources: ${inputs.observation.relatedSources}
+      repository: ${inputs.repository}
+      baseRef: ${inputs.baseRef}
+      memoryContext: ${inputs.memoryContext}
+      previousIntake: ${inputs.state.intake}
+      humanQuestions: ${steps.context.output.questions}
+      humanAnswers: ${steps.context.output.answers}
+returns:
+  intake: ${steps.intake.output}
+  questions: ${steps.context.output.questions}
+  answers: ${steps.context.output.answers}

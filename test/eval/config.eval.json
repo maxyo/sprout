@@ -1,0 +1,30 @@
+{
+  "APP_NAME": "sprout",
+  "NODE_ENV": "test",
+
+  "sprout/log.level": "info",
+  "sprout/log.pretty": "false",
+  "sprout/app.httpPort": "4310",
+
+  "sprout/storage.path": "/tmp/eval-tasks.sqlite",
+  "sprout/storages.docker": "{\"driver\":\"local\",\"driverOptions\":{}}",
+  "sprout/storages.npmCacheVolume": "",
+  "sprout/history.cleanup.enabled": "true",
+  "sprout/history.cleanup.ttlMs": "7776000000",
+  "sprout/history.cleanup.intervalMs": "86400000",
+  "sprout/integration.encryptionKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+  "sprout/mcp.toolCallLoggingEnabled": "true",
+  "sprout/metrics.prometheus.endpointEnabled": "true",
+  "sprout/memory.formation.mode": "auto",
+
+  "sprout/proxy.url": "",
+
+  "sprout/llm.timeoutMs": "1200000",
+  "sprout/llm.contextCompaction.remainingTokens": "1800",
+  "sprout/llm.contextCompaction.maxOutputTokens": "768",
+  "sprout/llm.contextCompaction.modelContextWindows": "{\"codex\":{\"gpt-6-luna\":200000},\"claude\":{\"claude-haiku-5-5\":200000}}",
+  "sprout/llm.apiTokenPricing": "[{\"provider\":\"codex\",\"model\":\"gpt-5.4-nano\",\"apiModel\":\"gpt-5.4-nano-api-equivalent\",\"inputUsdPerMillion\":2,\"cachedInputUsdPerMillion\":1,\"outputUsdPerMillion\":10,\"version\":\"eval-v1\",\"provenance\":\"deterministic eval pricing fixture\"},{\"provider\":\"codex\",\"model\":\"gpt-5.6-terra\",\"apiModel\":\"gpt-5.6-terra-api-equivalent\",\"inputUsdPerMillion\":2,\"cachedInputUsdPerMillion\":1,\"outputUsdPerMillion\":10,\"version\":\"eval-v1\",\"provenance\":\"deterministic eval pricing fixture\"},{\"provider\":\"codex\",\"model\":\"gpt-5.6-luna\",\"apiModel\":\"gpt-5.6-luna-api-equivalent\",\"inputUsdPerMillion\":2,\"cachedInputUsdPerMillion\":1,\"outputUsdPerMillion\":10,\"version\":\"eval-v1\",\"provenance\":\"deterministic eval pricing fixture\"},{\"provider\":\"codex\",\"model\":\"gpt-5.6-sol\",\"apiModel\":\"gpt-5.6-sol-api-equivalent\",\"inputUsdPerMillion\":2,\"cachedInputUsdPerMillion\":1,\"outputUsdPerMillion\":10,\"version\":\"eval-v1\",\"provenance\":\"deterministic eval pricing fixture\"},{\"provider\":\"codex\",\"model\":\"gpt-6-astra\",\"apiModel\":\"gpt-6-astra-api-equivalent\",\"inputUsdPerMillion\":2,\"cachedInputUsdPerMillion\":1,\"outputUsdPerMillion\":10,\"version\":\"eval-v1\",\"provenance\":\"deterministic eval pricing fixture\"},{\"provider\":\"claude\",\"model\":\"claude-sonnet-4-5\",\"apiModel\":\"claude-sonnet-4-5\",\"inputUsdPerMillion\":3,\"cachedInputUsdPerMillion\":0.3,\"outputUsdPerMillion\":15,\"version\":\"eval-v1\",\"provenance\":\"deterministic eval pricing fixture\"},{\"provider\":\"claude\",\"model\":\"claude-haiku-4-5\",\"apiModel\":\"claude-haiku-4-5\",\"inputUsdPerMillion\":1,\"cachedInputUsdPerMillion\":0.1,\"outputUsdPerMillion\":5,\"version\":\"eval-v1\",\"provenance\":\"deterministic eval pricing fixture\"},{\"provider\":\"claude\",\"model\":\"claude-opus-4-8\",\"apiModel\":\"claude-opus-4-8\",\"inputUsdPerMillion\":5,\"cachedInputUsdPerMillion\":0.5,\"outputUsdPerMillion\":25,\"version\":\"eval-v1\",\"provenance\":\"deterministic eval pricing fixture\"},{\"provider\":\"codex\",\"model\":\"gpt-6-sol\",\"apiModel\":\"gpt-6-sol-api-equivalent\",\"inputUsdPerMillion\":2,\"cachedInputUsdPerMillion\":1,\"outputUsdPerMillion\":10,\"version\":\"eval-v1\",\"provenance\":\"deterministic eval pricing fixture\"},{\"provider\":\"codex\",\"model\":\"gpt-6-luna\",\"apiModel\":\"gpt-6-luna-api-equivalent\",\"inputUsdPerMillion\":2,\"cachedInputUsdPerMillion\":1,\"outputUsdPerMillion\":10,\"version\":\"eval-v1\",\"provenance\":\"deterministic eval pricing fixture\"},{\"provider\":\"claude\",\"model\":\"claude-sonnet-5-5\",\"apiModel\":\"claude-sonnet-5-5\",\"inputUsdPerMillion\":3,\"cachedInputUsdPerMillion\":0.3,\"outputUsdPerMillion\":15,\"version\":\"eval-v1\",\"provenance\":\"deterministic eval pricing fixture\"},{\"provider\":\"claude\",\"model\":\"claude-haiku-5-5\",\"apiModel\":\"claude-haiku-5-5\",\"inputUsdPerMillion\":1,\"cachedInputUsdPerMillion\":0.1,\"outputUsdPerMillion\":5,\"version\":\"eval-v1\",\"provenance\":\"deterministic eval pricing fixture\"},{\"provider\":\"claude\",\"model\":\"claude-opus-5-5\",\"apiModel\":\"claude-opus-5-5\",\"inputUsdPerMillion\":5,\"cachedInputUsdPerMillion\":0.5,\"outputUsdPerMillion\":25,\"version\":\"eval-v1\",\"provenance\":\"deterministic eval pricing fixture\"},{\"provider\":\"codex\",\"model\":\"gpt-6.1-sol\",\"apiModel\":\"gpt-6.1-sol-api-equivalent\",\"inputUsdPerMillion\":2,\"cachedInputUsdPerMillion\":1,\"outputUsdPerMillion\":10,\"version\":\"eval-v1\",\"provenance\":\"deterministic eval pricing fixture\"}]",
+
+  "sprout/slack.enabled": "false",
+  "sprout/telegram.enabled": "false"
+}

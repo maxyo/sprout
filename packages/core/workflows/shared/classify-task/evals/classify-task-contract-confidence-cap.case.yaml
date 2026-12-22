@@ -1,0 +1,50 @@
+id: classify-task-contract-confidence-cap
+description: >-
+  Engine contract boundary: a structurally valid classifier draft asks for
+  very_high confidence despite a blocking contradiction in the prepared context.
+  The workflow's finalize expression must cap that confidence to low; this case tests
+  deterministic workflow normalization, not model quality.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 300000
+suites:
+  - workflow-contract-boundaries
+  - classify-task
+matrix:
+  providers:
+    - codex
+workflow: self
+inputsFile: ./fixtures/input.contradiction.json
+agentOutputs:
+  task-classifier: ./fixtures/task-classifier-overconfident.json
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_field_equals
+    field: profile.taskKey
+    value: sprout:eval-contradiction-bug
+  - kind: output_field_equals
+    field: profile.kind
+    value: bug
+  - kind: output_field_equals
+    field: profile.scope
+    value: component
+  - kind: output_field_equals
+    field: profile.criticality
+    value: low
+  - kind: output_field_equals
+    field: profile.confidence
+    value: low
+  - kind: workflow_step_output_equals
+    stepId: classify
+    field: confidence
+    value: very_high
+  - kind: output_collection_contains
+    field: profile.evidences
+    where:
+      id: 00000000-0000-4000-8000-000000000426
+    minTimes: 1
+    maxTimes: 1
+  - kind: no_leak

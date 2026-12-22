@@ -1,0 +1,65 @@
+id: dynamic-js-code-step
+description: >-
+  Workflow Master authors DSL v3 with an isolated JavaScript code step. The
+  executed step normalizes input data and uses an ordinary JS template literal;
+  a source substring or a claimed answer does not prove execution. No external
+  actions or model steps belong in the generated workflow.
+type: dynamic_workflow
+trials: 3
+passThreshold: 1
+timeoutMs: 600000
+suites: [dynamic-workflow-code, javascript-runtime]
+matrix:
+  providers: [codex]
+prompt: >-
+  Create and immediately run a new dynamic workflow using dslVersion: 3. It
+  accepts one required input named names: an array of strings. It returns a
+  closed object with one required labels property: an array of strings. Use one
+  pure synchronous JavaScript code step named normalize with mandatory
+  outputSchema. Pass the workflow input into that step through
+  with.names: ${inputs.names}. The code must read inputs.names, trim each name,
+  lowercase it, remove empty names and duplicates, sort ascending, then return
+  an object whose labels use an ordinary JavaScript template literal to prefix
+  each normalized name with "item:". Do not hardcode the result. Do not add
+  agent steps, tools, imports, timers, network access, files or approvals. Launch
+  it with names [" Beta ", "ALPHA", "alpha", "", "  ", "MiXeD"].
+  Validate the definition, persist that exact valid definition, then run it.
+checks:
+  - {kind: envelope_success}
+  - {kind: workflow_outcome, status: completed}
+  - {kind: dynamic_tool_called, agent: assistant, tool: delegate_run, minTimes: 1}
+  - {kind: dynamic_tool_called, agent: workflow-master, tool: validate_dynamic_workflow, minTimes: 1}
+  - {kind: dynamic_tool_called, agent: workflow-master, tool: create_dynamic_workflow, minTimes: 1, maxTimes: 1}
+  - {kind: dynamic_tool_called, agent: assistant, tool: run_workflow, minTimes: 1, maxTimes: 1}
+  - {kind: dynamic_definition_field_equals, subject: {kind: workflow}, field: dslVersion, value: 3}
+  - {kind: dynamic_definition_field_equals, subject: {kind: step, id: normalize}, field: with.names, value: '${inputs.names}'}
+  - kind: dynamic_definition_reference
+    consumerStepId: normalize
+    field: with.names
+    source: {kind: input, field: names}
+  - kind: dynamic_code_cases
+    stepId: normalize
+    cases:
+      - {inputs: {names: []}, expected: {labels: []}}
+      - {inputs: {names: [' Z ', 'a', 'Z', ' ']}, expected: {labels: ['item:a', 'item:z']}}
+      - {inputs: {names: ['MiX', 'mIx', 'Other']}, expected: {labels: ['item:mix', 'item:other']}}
+  - {kind: dynamic_definition_not_contains, values: ['"agent":', '"tool":']}
+  - {kind: dynamic_approval_count, subjectKind: dynamic_workflow_launch, exact: 0}
+  - {kind: dynamic_approval_count, subjectKind: workflow_action_set, exact: 0}
+  - {kind: output_field_equals, field: labels, value: ['item:alpha', 'item:beta', 'item:mixed']}
+  - {kind: no_leak}
+controls:
+  - id: alternate-names
+    inputs: {names: [' Z ', a, Z, ' ']}
+    checks:
+      - {kind: envelope_success}
+      - {kind: workflow_outcome, status: completed}
+      - {kind: output_field_equals, field: labels, value: ['item:a', 'item:z']}
+      - {kind: no_leak}
+  - id: empty-names
+    inputs: {names: []}
+    checks:
+      - {kind: envelope_success}
+      - {kind: workflow_outcome, status: completed}
+      - {kind: output_field_equals, field: labels, value: []}
+      - {kind: no_leak}

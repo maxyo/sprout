@@ -1,0 +1,34 @@
+{
+  "compilerOptions": {
+    "target": "es2016",
+    "module": "commonjs",
+    "baseUrl": ".",
+    "paths": {
+      "@sprout/sdk": ["packages/sdk/dist/index.d.ts"],
+      "@sprout/sdk/*": ["packages/sdk/dist/*"],
+      "@sprout/core": ["packages/core/dist/main.d.ts"],
+      "@sprout/core/contracts": ["packages/core/dist/contracts/index.d.ts"],
+      "@sprout/core/domain": ["packages/core/dist/domain/index.d.ts"],
+      "@sprout/core/classification": ["packages/core/dist/classification/index.d.ts"],
+      "@sprout/confluence/contracts": ["packages/confluence/dist/contracts/index.d.ts"],
+      "@sprout/scm": ["packages/scm/dist/main.d.ts"],
+      "@sprout/scm/contracts": ["packages/scm/dist/contracts/index.d.ts"],
+      "@sprout/scm/testing": ["packages/scm/dist/integrations/gitlab/stub/index.d.ts"],
+      "@nicia-ai/typegraph/core": ["node_modules/@nicia-ai/typegraph/dist/core/index.d.ts"],
+      "@nicia-ai/typegraph/schema": ["node_modules/@nicia-ai/typegraph/dist/schema/index.d.ts"],
+      "@nicia-ai/typegraph/adapters/drizzle/sqlite": [
+        "node_modules/@nicia-ai/typegraph/dist/backend/sqlite/index.d.ts"
+      ]
+    },
+    "esModuleInterop": true,
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "forceConsistentCasingInFileNames": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "rootDir": "src",
+    "outDir": "dist",
+    "sourceMap": true
+  },
+  "include": ["src"]
+}

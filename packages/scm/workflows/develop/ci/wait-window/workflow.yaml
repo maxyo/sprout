@@ -1,0 +1,24 @@
+dslVersion: 3
+name: wait-change-ci-window
+entrypoint: false
+description: Persists one bounded window of CI observations under the original overall deadline.
+goal: Return current CI state without spending a repair attempt while a pipeline is running.
+integrations: { source: gitlab }
+inputSchema: sprout://contracts/scm-ci-wait-window-input
+outputSchema: sprout://contracts/scm-ci-wait-state
+steps:
+  poll:
+    repeat:
+      initial: ${inputs.previous}
+      until: >-
+        ${(((accumulator.waitDeadlineReached || !workflowEqual(accumulator.observation.headSha, inputs.expectedHeadSha)) || (accumulator.observation.state !== "opened")) || memberOf(accumulator.observation.checksStatus, ["success", "failure"]))}
+      maxIterations: 10
+      execution: persistedChild
+      tool: wait_for_pull_request_checks
+      with:
+        repository: ${inputs.previous.observation.repository}
+        pullRequestNumber: ${inputs.previous.observation.changeNumber}
+        expectedHeadSha: ${inputs.expectedHeadSha}
+        startedAt: ${inputs.startedAt}
+        waitMs: 30000
+returns: ${steps.poll.output.accumulator}

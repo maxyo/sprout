@@ -1,0 +1,20 @@
+schemaVersion: 2
+name: "@sprout/scm/code-researcher"
+identity:
+  description: Read-only code explorer in a checked-out repo (Codex sandbox)
+llm:
+  profile: fast
+  reasoningEffort: low
+runtime:
+  mode: agent
+tools:
+  - ask_user
+  - ask_user_form
+  - memory_recall
+memory:
+  read: true
+  write: false
+  forget: false
+  entities: [ScmRepository, CodebaseKnowledge, Project, Task]
+requiredIntegrations:
+  - gitlab

@@ -1,0 +1,84 @@
+dslVersion: 3
+name: task-analysis-diagrams
+entrypoint: false
+description: >-
+  Chooses the diagrams a task-analysis draft needs from the diagram catalog and
+  draws each one with the agent that specialises in its kind.
+goal: >-
+  Return every planned diagram as checked Mermaid source, or a gap that says why
+  it could not be built.
+integrations:
+  knowledge: confluence
+agents:
+  include:
+    - ./agents
+inputSchema:
+  type: object
+  additionalProperties: false
+  required: [description, draft]
+  properties:
+    description:
+      type: string
+      minLength: 1
+      maxLength: 16000
+      description: The requester's task description the analysis answers.
+    draft:
+      $ref: sprout://contracts/task-analysis-plan-draft
+outputSchema: sprout://contracts/task-analysis-diagram-set
+steps:
+  proposal:
+    agent: diagram-planner
+    llm:
+      profile: smart
+      reasoningEffort: medium
+    with:
+      description: ${inputs.description}
+      draft: ${inputs.draft}
+
+  plan:
+    tool: plan_task_analysis_diagrams
+    with:
+      draft: ${inputs.draft}
+      proposal: ${steps.proposal.output}
+
+  draw:
+    forEach:
+      items: ${steps.plan.output.requests}
+      key: ${item.spec.id}
+      maxItems: 12
+      maxConcurrency: 4
+      execution: persistedChild
+      workflow: task-analysis-diagram
+      onFailure: retainCompleted
+      with: ${item}
+
+  assemble:
+    report: internal
+    with:
+      entries: ${steps.plan.output.entries}
+      completed: ${steps.draw.output.completed.map((entry) => entry.output)}
+      missingKeys: ${steps.draw.output.missingKeys.map((key) => String(key))}
+      warnings: ${steps.plan.output.warnings}
+    code: |
+      const diagrams = [];
+      const diagramGaps = [];
+      for (const entry of inputs.entries) {
+        const result = inputs.completed.find((candidate) =>
+          (candidate.diagram?.id ?? candidate.gap?.id) === entry.id);
+        if (result?.diagram) {
+          diagrams.push(result.diagram);
+          continue;
+        }
+        diagramGaps.push(result?.gap ?? {
+          id: entry.id,
+          kind: entry.kind,
+          scope: entry.scope,
+          optionIndex: entry.optionIndex,
+          reason: inputs.missingKeys.includes(entry.id)
+            ? "Генерация схемы завершилась ошибкой."
+            : "Схема не была построена.",
+        });
+      }
+      return {diagrams, diagramGaps, warnings: inputs.warnings};
+    outputSchema: sprout://contracts/task-analysis-diagram-set
+returns: ${steps.assemble.output}

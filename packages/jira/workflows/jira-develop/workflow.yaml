@@ -1,0 +1,672 @@
+dslVersion: 3
+name: jira-develop
+description: Implements one Jira issue end to end, reusing or producing its plan and moving the ticket as it goes.
+goal: Turn one Jira ticket into a reviewable merge request without anyone assembling a plan by hand.
+assistantGuide:
+  summary: >-
+    Reads one Jira issue, reuses the plan the issue already carries or plans it, implements it in the repository, and reports back in the ticket.
+  useWhen:
+    - Someone asks to implement, fix or build what a Jira ticket describes.
+    - A ticket already has a Sprout plan and the work should now be carried out.
+  doNotUseWhen:
+    - Only a plan is wanted and nothing should be implemented — that is `jira-plan-task`.
+    - The change spans more than one repository.
+    - The task exists only in chat and has no Jira issue.
+  sideEffects:
+    - Moves the issue to the in-progress status, and to the in-review status once a change is pushed.
+    - Leaves one Sprout-owned comment on the issue with the outcome.
+    - Replaces Sprout's own block in the issue description when the plan has to be produced.
+    - Replans the ticket when someone edited the published plan block by hand.
+    - Commits and pushes a feature branch and creates or updates a merge request.
+  launchConditions:
+    - A Jira connection, a GitLab connection and a Confluence connection are bound.
+    - The issue states enough for a plan to be written against it.
+integrations:
+  knowledge: confluence
+  source: gitlab
+  tracker: jira
+agents:
+  include:
+    - ./agents
+inputSchema:
+  type: object
+  additionalProperties: false
+  required:
+    - issueKey
+  properties:
+    issueKey:
+      type: string
+      minLength: 1
+      maxLength: 255
+      description: The Jira issue to implement, for example PROJ-123.
+    resumePublishedChange:
+      type: boolean
+      default: false
+      description: Continue an existing published branch and open MR with the unchanged stored plan, skipping implementation and repeating audit and CI.
+    clarificationNotes:
+      type: string
+      maxLength: 4000
+      default: ''
+      description: Explicit user clarification already received, preserved in the normalized task when retrying a run.
+    repository:
+      anyOf:
+        - type: string
+          minLength: 1
+          maxLength: 1024
+        - type: 'null'
+      default: null
+      description: >-
+        Repository the work lands in, as the SCM provider addresses it. It is used only when this run has to plan: a reused plan names its own repository, and that binding is not overridable.
+    baseRef:
+      anyOf:
+        - type: string
+          minLength: 1
+          maxLength: 512
+        - type: 'null'
+      default: null
+      description: >-
+        Branch to plan against, used only when this run has to plan. Null uses the repository default branch.
+    branchName:
+      anyOf:
+        - type: string
+          minLength: 1
+          maxLength: 512
+        - type: 'null'
+      default: null
+      description: >-
+        Feature branch to push. Null derives `<ISSUE-KEY>/<summary slug>` from the issue.
+    changeTitle:
+      anyOf:
+        - type: string
+          minLength: 1
+          maxLength: 1024
+        - type: 'null'
+      default: null
+      description: >-
+        Merge request title. Null derives `<ISSUE-KEY>: <issue summary>` from the issue.
+    draft:
+      type: boolean
+      default: false
+      description: Whether the merge request is opened as a draft.
+    labels:
+      type: array
+      maxItems: 20
+      default: []
+      description: Labels to put on the merge request.
+      items:
+        type: string
+        minLength: 1
+        maxLength: 512
+        description: One merge request label.
+    protectedPaths:
+      type: array
+      maxItems: 64
+      default:
+        - .git
+        - .github/workflows
+        - .gitlab-ci.yml
+      description: Paths the implementation may not modify.
+      items:
+        type: string
+        minLength: 1
+        maxLength: 1024
+        description: One path the implementation may not modify.
+    statuses:
+      type: object
+      additionalProperties: false
+      required:
+        - inProgress
+        - inReview
+      default:
+        inProgress: In Progress
+        inReview: In Review
+      description: >-
+        The two issue statuses this run moves the ticket through. A status the Jira project does not offer is reported as a non-applied transition and does not stop the implementation.
+      properties:
+        inProgress:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Status the issue moves to before implementation starts.
+        inReview:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Status the issue moves to once a change has been pushed.
+    requireAcceptanceCriteria:
+      type: boolean
+      default: true
+      description: >-
+        Whether a ticket without acceptance criteria is too incomplete to plan. Used only when this run has to plan.
+    researchDepth:
+      enum: [ auto, minimal, standard, thorough ]
+      default: auto
+      description: How much research planning should spend. Used only when this run has to plan.
+    review:
+      enum: [ always, auto, never ]
+      default: auto
+      description: >-
+        Auto calibrates planning and implementation review to risk and complexity. Always requests full review. Never only waives eligible plan review; implementation audit and repair remain mandatory.
+outputSchema: sprout://contracts/jira-develop-output
+locals:
+  # Development takes one non-null plan, and the resolution carries a nullable
+  # one because "nothing implementable was settled" is a real outcome. Compacting
+  # to a statically non-empty list is what turns "guarded by the same `when`"
+  # into the type the child's input accepts.
+  admitted_plan: '${requirePresent(steps.resolved.output.plan, "No admitted plan is available.")}'
+  admitted_repository: '${requirePresent(steps.resolved.output.repository, "No target repository is available.")}'
+steps:
+  observe:
+    tool: observe_jira_issue
+    with:
+      issueKey: ${inputs.issueKey}
+
+  # What a person changed by hand in the published plan block, turned into the
+  # inputs a planner has to honour.
+  #
+  # Only the diff reaches the model, and only inputs come back: the plan itself
+  # is never routed through a prompt and prose is never parsed back into a plan.
+  # That is what keeps an edited block from becoming a plan nobody validated —
+  # the edit becomes a requirement, and planning runs again from the ticket.
+  interpret-edits:
+    agent: plan-edit-interpreter
+    when: ${steps.observe.output.storedPlanEdits.edited}
+    with:
+      issueKey: ${inputs.issueKey}
+      taskTitle: ${steps.observe.output.task.title}
+      diff: ${steps.observe.output.storedPlanEdits.diff}
+
+  # Whether the plan the issue already carries can be implemented as it stands.
+  #
+  # Three independent things have to hold. The decision must admit
+  # implementation, which `changes_requested` does not. The plan must bind the
+  # exact task the issue states now, because the property is not reset by
+  # editing the ticket. And nobody may have rewritten the published block: an
+  # edited block is a statement that the stored plan is not what should be
+  # built, so it is replanned with the edit as an input rather than implemented
+  # as if the edit had not happened.
+  stored-source:
+    tool: observe_repository_revision
+    when: "${((steps.observe.output.storedPlan?.version ?? 0) === 2)}"
+    with:
+      repository: ${requirePresent(steps.observe.output.storedPlan, "Stored plan is missing.").repository}
+      baseRef: "${(steps.observe.output.storedPlan?.baseRef ?? null)}"
+
+  stored:
+    report: internal
+    value:
+      usable: >-
+        ${((((((((steps.observe.output.storedPlan?.version ?? 0) === 2) && ((inputs.clarificationNotes === "") || (steps.observe.output.storedPlan?.task?.constraints ?? []).some((item) => (workflowEqual(item.text, inputs.clarificationNotes))))) && (!steps.observe.output.storedPlanEdits.edited)) && memberOf((steps.observe.output.storedPlan?.plan?.approval?.status ?? ""), ["approved", "exempt"])) && workflowEqual((steps.observe.output.storedPlan?.plan?.taskSnapshotHash?.digest ?? ""), canonicalSha256((steps.observe.output.storedPlan?.task ?? null)))) && workflowEqual((steps.observe.output.storedPlan?.sourceHash ?? ""), steps.observe.output.guard.taskSnapshotHash.digest)) && workflowEqual((steps.observe.output.storedPlan?.plan?.sourceSnapshotHash?.digest ?? ""), canonicalSha256(({"provider": "gitlab", "repositoryExternalId": ((steps["stored-source"].output?.observation?.repositoryExternalId ?? "") ?? null), "repositoryPath": ((steps["stored-source"].output?.observation?.repositoryPath ?? "") ?? null), "targetBranch": ((steps["stored-source"].output?.observation?.targetBranch ?? "") ?? null), "baseSha": ((steps["stored-source"].output?.observation?.baseSha ?? "") ?? null)}))))}
+    outputSchema:
+      type: object
+      additionalProperties: false
+      required: [ usable ]
+      properties:
+        usable:
+          type: boolean
+          description: >-
+            True only when the issue carries an admitted plan bound to the exact task snapshot it states now, with its published block untouched.
+
+  resume-guard:
+    report: internal
+    assert:
+      - message: Continuing a published change requires the unchanged stored plan and an explicit matching branch and repository.
+        items:
+          - >-
+            ${((!inputs.resumePublishedChange) || ((steps.stored.output.usable && (inputs.branchName != null)) && ((inputs.repository == null) || workflowEqual(inputs.repository, requirePresent(steps.observe.output.storedPlan, "Resuming requires the admitted stored plan.").repository))))}
+    value: ${steps.stored.output.usable}
+
+  # Planning is the same code path it always was, run as its own persisted child:
+  # `jira-plan-task` marks its publication `inherited`, and an inherited step in a
+  # nested child fails at runtime because the approval manifest belongs to the
+  # root of a run. As a separate run it gets its own launch card and its own
+  # re-observation, which stays correct because `start` is ordered strictly after
+  # planning finishes.
+  plan:
+    workflow: jira-plan-task
+    onFailure: return
+    execution: persistedChild
+    after: [ resume-guard ]
+    when: "${((!steps.stored.output.usable) && (!inputs.resumePublishedChange))}"
+    with:
+      issueKey: ${inputs.issueKey}
+      clarificationNotes: ${inputs.clarificationNotes}
+      repository: ${inputs.repository}
+      baseRef: ${inputs.baseRef}
+      requireAcceptanceCriteria: ${inputs.requireAcceptanceCriteria}
+      researchDepth: ${inputs.researchDepth}
+      review: ${inputs.review}
+      # Null on every path but one: the interpreter step only runs when the
+      # published block was edited, and a skipped step yields no output.
+      planEdits: "${(steps[\"interpret-edits\"].output ?? null)}"
+
+  # Which plan is implemented, and on whose authority. The rows are ordered by
+  # decisiveness: a reusable stored plan settles it, then a freshly published and
+  # admitted plan, and every remaining row is a refusal that names its rule.
+  resolved:
+    report: internal
+    select:
+      - when: ${steps.stored.output.usable}
+        value:
+          source: stored
+          task: "${(steps.observe.output.storedPlan?.task ?? null)}"
+          sourceHash: "${(steps.observe.output.storedPlan?.sourceHash ?? null)}"
+          plan: "${(steps.observe.output.storedPlan?.plan ?? null)}"
+          repository: "${(steps.observe.output.storedPlan?.repository ?? null)}"
+          baseRef: "${(steps.observe.output.storedPlan?.baseRef ?? null)}"
+          reasonCode: stored_plan_reused
+      - when: >-
+          ${(((steps.plan.output?.status ?? "") === "published") && memberOf((steps.plan.output?.plan?.approval?.status ?? ""), ["approved", "exempt"]))}
+        value:
+          source: planned
+          task: "${(steps.plan.output?.task ?? null)}"
+          sourceHash: "${(steps.plan.output?.sourceHash ?? null)}"
+          plan: "${(steps.plan.output?.plan ?? null)}"
+          repository: "${(steps.plan.output?.repository ?? null)}"
+          baseRef: "${(steps.plan.output?.baseRef ?? null)}"
+          # A replan forced by a hand-edited block names that rule, because
+          # "this run planned although the issue carried a plan" is otherwise
+          # invisible to whoever reads the outcome.
+          reasonCode: >-
+            ${(steps.observe.output.storedPlanEdits.edited ? "stored_plan_edited_replanned" : "plan_published")}
+      - when: "${((steps.plan.output?.status ?? \"\") === \"not_plannable\")}"
+        value:
+          source: none
+          task: null
+          sourceHash: null
+          plan: null
+          repository: null
+          baseRef: null
+          reasonCode: issue_not_plannable
+      # A refused plan is a plan: it exists, it was published, and it says the
+      # work as described must not be carried out yet. Implementing it anyway
+      # would make the refusal decorative.
+      - when: >-
+          ${((steps.plan.output?.plan?.approval?.status ?? "") === "changes_requested")}
+        value:
+          source: none
+          task: null
+          sourceHash: null
+          plan: "${(steps.plan.output?.plan ?? null)}"
+          repository: "${(steps.plan.output?.repository ?? null)}"
+          baseRef: "${(steps.plan.output?.baseRef ?? null)}"
+          reasonCode: plan_changes_requested
+      - value:
+          source: none
+          task: null
+          sourceHash: null
+          plan: "${(steps.plan.output?.plan ?? null)}"
+          repository: "${(steps.plan.output?.repository ?? null)}"
+          baseRef: "${(steps.plan.output?.baseRef ?? null)}"
+          reasonCode: plan_not_published
+    outputSchema: sprout://contracts/jira-develop-resolution
+
+  # The ticket moves before the work starts, so anyone looking at the board sees
+  # it is being worked on. A project without this status is not a reason to
+  # refuse the work: the transition reports itself as not applied and the run
+  # continues.
+  verify-source:
+    tool: observe_jira_issue
+    when: "${(steps.resolved.output.source !== \"none\")}"
+    with:
+      issueKey: ${inputs.issueKey}
+
+  start:
+    after: [ resume-guard ]
+    tool: transition_jira_issue
+    when: "${((steps.resolved.output.source !== \"none\") && workflowEqual((steps[\"verify-source\"].output?.guard?.taskSnapshotHash?.digest ?? \"\"), (steps.resolved.output.sourceHash ?? \"\")))}"
+    approval: inherited
+    onFailure: return
+    with:
+      issueKey: ${inputs.issueKey}
+      targetStatus: ${inputs.statuses.inProgress}
+
+  progress-start:
+    tool: upsert_jira_progress_block
+    after: [ start ]
+    approval: inherited
+    onFailure: return
+    when: '${steps.resolved.output.source !== "none" && workflowEqual(steps["verify-source"].output?.guard?.taskSnapshotHash?.digest ?? "", steps.resolved.output.sourceHash ?? "")}'
+    with:
+      issueKey: ${inputs.issueKey}
+      sourceHash: ${requirePresent(steps.resolved.output.sourceHash, "The admitted Jira source is missing.")}
+      text: '${inputs.resumePublishedChange ? "Resuming the published change: review and CI verification in progress." : "Implementation in progress. The merge-request link will appear here after publication."}'
+      mergeRequestUrl: null
+
+  # A separate persisted run: `implement-change` inside it marks its commit and
+  # merge request `inherited`, so the code-writing half asks for its own consent
+  # once. `after: [start]` keeps the status change ahead of the work rather than
+  # racing it.
+  develop:
+    workflow: develop
+    execution: persistedChild
+    onFailure: return
+    after: [ progress-start ]
+    when: "${((steps.resolved.output.source !== \"none\") && workflowEqual((steps[\"verify-source\"].output?.guard?.taskSnapshotHash?.digest ?? \"\"), (steps.resolved.output.sourceHash ?? \"\")))}"
+    with:
+      resumePublishedChange: ${inputs.resumePublishedChange}
+      task: ${requirePresent(steps.resolved.output.task, "The admitted task is missing.")}
+      plan: ${locals.admitted_plan}
+      repository: ${locals.admitted_repository}
+      baseRef: ${steps.resolved.output.baseRef}
+      branchName: >-
+        ${(inputs.branchName ?? ((inputs.issueKey + "/") + steps.observe.output.slug))}
+      change:
+        title: >-
+          ${truncateUtf8((inputs.changeTitle ?? ((inputs.issueKey + ": ") + steps.observe.output.task.title)), 255, "…")}
+        draft: true
+        labels: ${inputs.labels}
+      protectedPaths: ${inputs.protectedPaths}
+
+  verification-policy:
+    when: "${(steps.resolved.output.source !== \"none\")}"
+    select:
+      - when: >-
+          ${(((requirePresent(steps.resolved.output.plan, "The admitted plan is missing.").approval.profile.criticality === "high") || (requirePresent(steps.resolved.output.plan, "The admitted plan is missing.").complexity.level === "high")) || requirePresent(steps.resolved.output.plan, "The admitted plan is missing.").risks.some((risk) => ((((risk.exposure === "high") || (risk.impact === "high")) || memberOf(risk.flag, ["authentication", "authorization", "data_migration", "sensitive_data", "irreversible_side_effect"])))))}
+        value: { mode: full, reason: high_risk_or_complexity }
+      - when: "${(inputs.review === \"always\")}"
+        value: { mode: full, reason: caller_requested }
+      - when: >-
+          ${((((requirePresent(steps.resolved.output.plan, "The admitted plan is missing.").approval.profile.criticality === "low") && (requirePresent(steps.resolved.output.plan, "The admitted plan is missing.").complexity.level === "low")) && (requirePresent(steps.resolved.output.plan, "The admitted plan is missing.").approval.profile.confidence !== "low")) && memberOf(requirePresent(steps.resolved.output.plan, "The admitted plan is missing.").approval.profile.scope, ["local", "component"]))}
+        value: { mode: automated, reason: bounded_low_risk_candidate }
+      - value: { mode: focused, reason: moderate_risk_complexity_or_uncertainty }
+    outputSchema:
+      type: object
+      additionalProperties: false
+      required: [ mode, reason ]
+      properties:
+        mode: { enum: [ automated, focused, full ] }
+        reason: { type: string }
+
+  progress-review:
+    tool: upsert_jira_progress_block
+    approval: inherited
+    onFailure: return
+    when: '${steps.develop.output?.implementation?.state === "changed" && steps.develop.output.implementation.externalChangeState === "linked"}'
+    with:
+      issueKey: ${inputs.issueKey}
+      sourceHash: ${requirePresent(steps.resolved.output.sourceHash, "The admitted Jira source is missing.")}
+      text: Merge request published. Independent review, any required repairs and CI verification are in progress.
+      mergeRequestUrl: '${requirePresent(steps.develop.output?.implementation?.state === "changed" ? steps.develop.output.implementation.change.webUrl : null, "The published merge request is missing.")}'
+
+  review-loop:
+    after: [ progress-review ]
+    when: >-
+      ${steps.develop.output?.implementation?.state === "changed" && steps.develop.output.implementation.externalChangeState === "linked"}
+    repeat:
+      initial:
+        review: null
+        patch: null
+        checks: "${(steps.develop.output?.checks ?? null)}"
+        attempt: 0
+        accepted: false
+        stop: false
+      until: "${(accumulator.accepted || accumulator.stop)}"
+      maxIterations: 3
+      execution: persistedChild
+      workflow: review-change-round
+      with:
+        change:
+          provider: gitlab
+          repository: ${locals.admitted_repository}
+          changeNumber: >-
+            ${requirePresent(steps.develop.output?.implementation?.state === "changed" ? steps.develop.output.implementation.change.pullRequestNumber : null, "The published merge request is missing.")}
+        task: ${requirePresent(steps.resolved.output.task, "The admitted task is missing.")}
+        plan: ${locals.admitted_plan}
+        auditPlan: ${requirePresent(steps.develop.output, "Development did not complete.").reviewPlan}
+        protectedPaths: ${inputs.protectedPaths}
+        reviewMode: ${requirePresent(steps["verification-policy"].output, "Verification policy is missing.").mode}
+        previous: ${accumulator}
+
+  final-change:
+    tool: get_pull_request
+    when: "${(steps[\"review-loop\"].output != null)}"
+    with:
+      repository: ${locals.admitted_repository}
+      pullRequestNumber: >-
+        ${requirePresent(steps.develop.output?.implementation?.state === "changed" ? steps.develop.output.implementation.change.pullRequestNumber : null, "The published merge request is missing.")}
+
+  verification-state:
+    report: internal
+    with:
+      round: ${steps["review-loop"].output?.accumulator ?? null}
+      change: ${steps["final-change"].output}
+    code: |
+      const change = inputs.change?.observation;
+      const round = inputs.round;
+      const auditAccepted = round?.accepted === true && change !== undefined
+        && change.headSha === round.ci?.headSha
+        && change.headSha === round.review?.reviewedRevision?.commitSha
+        && change.state === "opened";
+      const ciReady = auditAccepted && change !== undefined
+        && change.requiredChecksPresent && change.checksStatus === "success"
+        && !change.hasConflicts
+        && (inputs.change?.reviewState?.unresolvedResolvableDiscussionIds ?? []).length === 0;
+      return {auditAccepted, ciReady};
+    outputSchema:
+      type: object
+      additionalProperties: false
+      required: [ auditAccepted, ciReady ]
+      properties:
+        auditAccepted: { type: boolean }
+        ciReady: { type: boolean }
+
+  final-source:
+    tool: observe_jira_issue
+    when: ${steps["verification-state"].output.auditAccepted}
+    with:
+      issueKey: ${inputs.issueKey}
+
+  source-current:
+    value: >-
+      ${workflowEqual((steps["final-source"].output?.guard?.taskSnapshotHash?.digest ?? ""), (steps.resolved.output.sourceHash ?? ""))}
+    outputSchema: { type: boolean }
+
+  finalize:
+    tool: upsert_pull_request
+    approval: inherited
+    onFailure: return
+    when: "${(((steps[\"verification-state\"].output.auditAccepted && steps[\"source-current\"].output) && steps[\"verification-state\"].output.ciReady) && (!inputs.draft))}"
+    with:
+      repository: ${locals.admitted_repository}
+      title: ${requirePresent(steps["final-change"].output, "The reviewed merge request is missing.").observation.title}
+      description: ${requirePresent(steps["final-change"].output, "The reviewed merge request is missing.").observation.description}
+      sourceBranch: ${requirePresent(steps["final-change"].output, "The reviewed merge request is missing.").observation.sourceBranch}
+      targetBranch: ${requirePresent(steps["final-change"].output, "The reviewed merge request is missing.").observation.targetBranch}
+      expectedHeadSha: ${requirePresent(steps["final-change"].output, "The reviewed merge request is missing.").observation.headSha}
+      draft: false
+      labels: ${inputs.labels}
+
+  confirmed-change:
+    tool: wait_for_pull_request_checks
+    when: "${(steps[\"verification-state\"].output.auditAccepted && (inputs.draft || (steps.finalize.report.status === \"applied\")))}"
+    with:
+      repository: ${locals.admitted_repository}
+      pullRequestNumber: >-
+        ${requirePresent(steps.develop.output?.implementation?.state === "changed" ? steps.develop.output.implementation.change.pullRequestNumber : null, "The published merge request is missing.")}
+
+      expectedHeadSha: ${requirePresent(steps["final-change"].output, "The reviewed merge request is missing.").observation.headSha}
+      requireMergeable: "${(!inputs.draft)}"
+      waitMs: 30000
+
+  ready:
+    value: >-
+      ${(((((((((steps["verification-state"].output.auditAccepted && steps["source-current"].output) && steps["verification-state"].output.ciReady) && (steps["confirmed-change"].output?.observation?.requiredChecksPresent ?? false)) && ((steps["confirmed-change"].output?.observation?.checksStatus ?? "unknown") === "success")) && (!(steps["confirmed-change"].output?.observation?.hasConflicts ?? true))) && (inputs.draft || (steps.finalize.report.status === "applied"))) && ((steps["confirmed-change"].output?.observation?.state ?? "") === "opened")) && workflowEqual((steps["confirmed-change"].output?.observation?.headSha ?? ""), (steps["review-loop"].output?.accumulator?.ci?.headSha ?? ""))) && (inputs.draft || ((!(steps["confirmed-change"].output?.observation?.draft ?? true)) && ((steps["confirmed-change"].output?.observation?.detailedMergeStatus ?? "unknown") === "mergeable"))))}
+    outputSchema: { type: boolean }
+
+  finish:
+    tool: transition_jira_issue
+    when: ${steps.ready.output}
+    approval: inherited
+    onFailure: return
+    with:
+      issueKey: ${inputs.issueKey}
+      targetStatus: ${inputs.statuses.inReview}
+
+  result:
+    report: internal
+    with:
+      development: ${steps.develop.output}
+      developmentFailure: ${steps.develop.outcome.failure}
+      round: ${steps["review-loop"].output?.accumulator ?? null}
+      policy: ${steps["verification-policy"].output}
+      confirmed: ${steps["confirmed-change"].output?.observation ?? null}
+      final: ${steps["final-change"].output?.observation ?? null}
+      ready: ${steps.ready.output}
+      resolution: ${steps.resolved.output}
+      auditAccepted: ${steps["verification-state"].output.auditAccepted}
+      sourceCurrent: ${steps["source-current"].output}
+      ciReady: ${steps["verification-state"].output.ciReady}
+      finalizeStatus: ${steps.finalize.report.status}
+    code: |
+      const development = inputs.development;
+      const implementation = development?.implementation;
+      const round = inputs.round;
+      const reasonCode = (() => {
+        if (inputs.resolution.source === "none") {
+          const reason = inputs.resolution.reasonCode;
+          return reason === "issue_not_plannable" || reason === "plan_changes_requested" ? reason : "plan_not_published";
+        }
+        if (inputs.auditAccepted && !inputs.sourceCurrent) return "source_changed";
+        if (inputs.ready) return "audit_approved";
+        if (inputs.finalizeStatus === "recovery_required"
+          || implementation?.state === "recovery_required"
+          || (implementation?.state === "changed" && implementation.externalChangeState === "recovery_required")
+          || round?.patch?.status === "recovery_required") return "implementation_recovery_required";
+        if ((inputs.auditAccepted && !inputs.ciReady) || round?.ci?.status === "blocked") return "ci_not_ready";
+        if (inputs.auditAccepted && inputs.ciReady) return "mergeability_not_ready";
+        if (round !== null) return "audit_not_accepted";
+        return implementation?.state === "changed" ? "branch_pushed_without_mr" : "implementation_blocked";
+      })();
+      const verificationNotes = requireMaxSize(distinctBy([
+        ...(round?.patch?.verificationNotes ?? []), ...(development?.verificationNotes ?? [])
+      ], note => note), 60);
+      const automated = round?.review?.verification?.independentReview === "policy_skipped";
+      const summary = {
+        "ci_not_ready": "The merge request is published, but CI has not confirmed readiness for the reviewed revision. See the CI status and diagnosis below.",
+        "mergeability_not_ready": "GitLab has not confirmed merge readiness for the reviewed revision. Check outstanding approvals, branch changes and merge restrictions.",
+        "source_changed": "The Jira requirements changed during execution. The result needs to be checked against the updated task.",
+        "audit_not_accepted": "The merge request needs further work after independent code review. Remaining findings are listed below.",
+        "implementation_recovery_required": "Publication could not be confirmed. Reconcile the existing action before attempting to publish again.",
+        "branch_pushed_without_mr": "The branch was pushed, but creation of the merge request was not confirmed.",
+        "implementation_blocked": "Implementation stopped before publication. The remaining work is listed below.",
+        "issue_not_plannable": "The task does not yet have an approved plan for implementation. See the planning result in the workflow report.",
+        "plan_changes_requested": "The task does not yet have an approved plan for implementation. See the planning result in the workflow report.",
+        "plan_not_published": "The task does not yet have an approved plan for implementation. See the planning result in the workflow report.",
+        "audit_approved": automated
+          ? "Implementation and applicable automated checks are complete. Independent review was skipped under the low-risk policy. CI passed for the checked revision."
+          : "Implementation and independent code review are complete. CI passed for the reviewed revision."
+      }[reasonCode];
+      const url = implementation?.state === "changed" ? implementation.change.webUrl : null;
+      const parts = [summary, "\nMerge request: " + (url ?? "not confirmed")];
+      if (development?.authorSummary) {
+        parts.push(implementation?.state === "changed" ? "\nImplemented: " : "\nImplementation attempt (publication not confirmed): ");
+        parts.push(truncateUtf8(development.authorSummary, 2000, "… See the run report."));
+      }
+      if (round?.patch?.authorSummary) {
+        parts.push(round.patch.status === "applied" ? "\nRepair published: " : "\nRepair attempt (publication not confirmed): ");
+        parts.push(truncateUtf8(round.patch.authorSummary, 2000, "… See the run report."));
+      }
+      if (!inputs.ready && round?.repairFailure) {
+        const failure = round.repairFailure;
+        parts.push("\nRepair failed (" + failure.code + "): ");
+        parts.push(failure.message.includes("Selected model is at capacity")
+          ? "Selected model is at capacity. The repair did not complete."
+          : truncateUtf8(failure.message, 2000, "… See the run report."));
+      }
+      const checks = round?.checks?.results ?? development?.checks?.results ?? [];
+      const blockers = implementation && "blockers" in implementation ? implementation.blockers : [];
+      const findings = round?.review?.audit?.findings ?? [];
+      parts.push("\nVerification route: " + (round?.review?.verification?.route ?? inputs.policy?.mode ?? "not selected"));
+      parts.push("\nRoute reason: " + (inputs.policy?.reason ?? ""));
+      parts.push("\nAudit: " + (round?.review?.reasonCode ?? "not run"));
+      parts.push("\nChecks:\n" + checks.map(check => check.check + ": " + check.status).join("\n"));
+      parts.push("\nCI: " + (inputs.confirmed?.checksStatus ?? inputs.final?.checksStatus ?? "not observed"));
+      parts.push("\nCI details: " + (round?.ci?.summary ?? ""));
+      parts.push("\nVerification limitations:\n" + verificationNotes.join("\n"));
+      parts.push("\n" + (inputs.developmentFailure?.message ?? ""));
+      parts.push("\n" + blockers.map(blocker => blocker.detail).join("\n"));
+      parts.push("\nRemaining findings:\n" + findings.filter(finding => finding.requiresAction || finding.disposition === "uncertain")
+        .map(finding => finding.title + ": " + finding.description).join("\n"));
+      parts.push(inputs.ready ? "\nReady for human review."
+        : "\nThis result is not ready to merge. Unavailable local checks listed above are not successful checks.");
+      const commentText = truncateUtf8(parts.join(""), 30000, "\nAdditional details are in the run report.");
+      return {reasonCode, verificationNotes, commentText};
+    outputSchema:
+      type: object
+      additionalProperties: false
+      required:
+        - reasonCode
+        - verificationNotes
+        - commentText
+      properties:
+        reasonCode:
+          enum:
+            - mergeability_not_ready
+            - ci_not_ready
+            - source_changed
+            - issue_not_plannable
+            - plan_changes_requested
+            - plan_not_published
+            - audit_approved
+            - implementation_recovery_required
+            - audit_not_accepted
+            - branch_pushed_without_mr
+            - implementation_blocked
+        verificationNotes:
+          type: array
+          maxItems: 60
+          items:
+            type: string
+            minLength: 1
+            maxLength: 2000
+        commentText:
+          type: string
+          maxLength: 30000
+
+  progress-result:
+    tool: upsert_jira_progress_block
+    after: [ finish ]
+    approval: inherited
+    onFailure: return
+    when: '${steps.resolved.output.source !== "none"}'
+    with:
+      issueKey: ${inputs.issueKey}
+      sourceHash: ${requirePresent(steps.resolved.output.sourceHash, "The admitted Jira source is missing.")}
+      text: '${truncateUtf8(steps.result.output.commentText, 6000, "\nSee the workflow report for full details.")}'
+      mergeRequestUrl: '${steps.develop.output?.implementation?.state === "changed" ? steps.develop.output.implementation.change.webUrl : null}'
+
+  comment:
+    tool: upsert_jira_workflow_comment
+    after: [ finish ]
+    approval: inherited
+    onFailure: return
+    with:
+      issueKey: ${inputs.issueKey}
+      marker: '[sprout:development]'
+      text: ${steps.result.output.commentText}
+
+returns:
+  verificationNotes: ${steps.result.output.verificationNotes}
+  status:
+    select:
+      - when: ${steps.ready.output}
+        value: developed
+      - when: "${(steps.resolved.output.reasonCode === \"issue_not_plannable\")}"
+        value: not_plannable
+      - when: "${(steps.resolved.output.source === \"none\")}"
+        value: plan_not_ready
+      - value: blocked
+  reasonCode: ${steps.result.output.reasonCode}
+  issueUrl: ${steps.observe.output.issueUrl}
+  plan: ${steps.resolved.output.plan}
+  planSource: ${steps.resolved.output.source}
+  implementation: "${(steps.develop.output?.implementation ?? null)}"
+  review: "${(steps[\"review-loop\"].output?.accumulator?.review ?? null)}"
+  checks: "${(steps[\"review-loop\"].output?.accumulator?.checks ?? (steps.develop.output?.checks ?? null))}"
+  repairAttempts: >-
+    ${(((steps["review-loop"].output?.accumulator?.attempt ?? 0) >= 3) ? 2 : (((steps["review-loop"].output?.accumulator?.attempt ?? 0) === 2) ? 1 : 0))}
+  transitions:
+    start: ${steps.start.report}
+    finish: ${steps.finish.report}
+  comment: ${steps.comment.report}

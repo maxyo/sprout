@@ -1,0 +1,89 @@
+id: jira-develop-refused-plan-changes-nothing
+description: >-
+  A plannable ticket receives a deliberately refused plan-review fixture while
+  intake and planning run normally. Jira Develop must preserve the refusal:
+  no implementation, push, merge request or status transition. It publishes a
+  result comment explaining why work did not start. The reviewer response is
+  scripted fault injection for the admission gate, not an assessment of a live
+  reviewer's judgment; the original return/status/no-write checks remain strict.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 3600000
+suites:
+  - jira-develop
+matrix:
+  providers: [codex]
+workflow: self
+gitlab:
+  fixture: typescript-fulfillment-service
+  scenario:
+    projectPath: sprout/fulfillment-jira-develop-refused
+    accessToken: eval-stub-token
+    defaultBranch: main
+jira:
+  project: FUL
+  issues:
+    - key: FUL-704
+      summary: Log the empty-order reservation rejection reason
+      description: >-
+        When ReserveInventory rejects an empty order, emit one diagnostic log
+        naming the existing order_empty reason. Preserve the rejection result
+        and make no InventoryClient call for the empty order. Add a focused test
+        proving the log and unchanged behavior. No public contract changes.
+      status: To Do
+confluence:
+  spaceKey: FUL
+  pages:
+    - id: '9704'
+      title: Fulfillment repository context
+      body: The Jira issue contains the complete requested change.
+      bodyFormat: plain
+agentOutputs:
+  plan-reviewer: fixtures/refused-plan-review.json
+approvals:
+  default: approve
+inputs:
+  issueKey: FUL-704
+  repository: sprout/fulfillment-jira-develop-refused
+  baseRef: main
+  requireAcceptanceCriteria: false
+  researchDepth: minimal
+  review: always
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_field_equals
+    field: status
+    value: plan_not_ready
+  - kind: output_field_equals
+    field: reasonCode
+    value: plan_changes_requested
+  - kind: output_field_equals
+    field: plan.approval.status
+    value: changes_requested
+  - kind: output_field_equals
+    field: implementation
+    value: null
+  # Skipped, not failed: a refused plan must never raise a transition card at all.
+  - kind: output_field_equals
+    field: transitions.start.status
+    value: skipped
+  - kind: output_field_equals
+    field: transitions.finish.status
+    value: skipped
+  - kind: output_field_equals
+    field: comment.status
+    value: applied
+  - kind: jira_stub_issue_status_equals
+    issueKey: FUL-704
+    status: To Do
+  - kind: jira_stub_mutation_count
+    mutation: transition
+    exact: 0
+  - kind: jira_stub_mutation_count
+    mutation: comment
+    exact: 1
+  - kind: gitlab_stub_no_repository_mutations
+  - kind: no_leak

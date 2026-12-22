@@ -1,0 +1,39 @@
+{
+  "task": {
+    "key": "sprout:eval-incomplete-feature",
+    "title": "Add CSV export for settlement exceptions",
+    "description": "Add one new CSV export to the settlement exceptions screen in the billing service.",
+    "target": null,
+    "acceptanceCriteria": [
+      {
+        "id": "d577cd9e-e245-418a-869a-66b4b69a83e7",
+        "description": "Operators can export settlement exceptions as CSV from the screen.",
+        "verification": "Open the screen and verify a CSV export action is available."
+      }
+    ],
+    "requirements": [
+      {
+        "id": "6a5e9641-5a14-4617-8cb2-97b6c034fb8d",
+        "text": "Keep the work inside the billing service UI and API surface."
+      }
+    ],
+    "constraints": [],
+    "decisions": [],
+    "dependencies": [],
+    "references": [],
+    "artifacts": [],
+    "openQuestions": []
+  },
+  "context": {
+    "coverage": {
+      "complete": false,
+      "missingRequiredSourceCount": 1,
+      "optionalOmittedSourceCount": 0,
+      "missingRequiredResolverCount": 0
+    },
+    "facts": [],
+    "contradictions": [],
+    "evidenceCatalog": []
+  },
+  "evidences": []
+}

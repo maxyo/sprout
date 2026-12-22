@@ -1,0 +1,64 @@
+id: dynamic-code-generation
+description: Assistant has Workflow Master author and run a code-producing workflow.
+type: dynamic_workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 300000
+suites: [dynamic-workflow-code]
+matrix:
+  providers: [codex]
+prompt: >-
+  Create and immediately run a new dynamic workflow using dslVersion: 3 for a one-off code generation task.
+  Author steps as a named object keyed by step id; never put an id field inside a step body.
+  The workflow must accept a required string input named specification and use a tool-free
+  workflow-local agent named typescript-generator for the semantic transformation. Give the
+  local agent clear identity.description and identity.task, runtime.mode direct,
+  delegation.delegable false, tools [], requiredIntegrations [], and a closed
+  defaults.outputSchema with one required string field named code. Name its step
+  generate_code, put llm.profile balanced on that workflow step, and pass specification
+  through with as the exact value specification: ${inputs.specification};
+  do not hardcode code in a deterministic value step. The step must return a closed object
+  with one required string field named code. The code must be valid TypeScript implementing
+  the supplied specification, with no Markdown or prose. Launch it with
+  this specification: "Export a function named clamp that accepts value, min, and max numbers
+  and returns the value constrained to the inclusive range." This workflow has no external
+  side effects and must not request approval. Do not use an existing catalog workflow.
+  Call validate_dynamic_workflow only until it first returns valid=true. Immediately call
+  create_dynamic_workflow with that exact unchanged definition.
+checks:
+  - {kind: envelope_success}
+  - {kind: workflow_outcome, status: completed}
+  - {kind: dynamic_tool_called, agent: assistant, tool: delegate_run, minTimes: 1}
+  - {kind: dynamic_tool_called, agent: assistant, tool: run_workflow, minTimes: 1, maxTimes: 1}
+  - {kind: dynamic_authoring_protocol, requiredCapabilities: []}
+  - {kind: dynamic_definition_field_equals, subject: {kind: workflow}, field: dslVersion, value: 3}
+  - {kind: dynamic_definition_field_equals, subject: {kind: agent, name: typescript-generator}, field: runtime.mode, value: direct}
+  - {kind: dynamic_definition_field_equals, subject: {kind: agent, name: typescript-generator}, field: delegation.delegable, value: false}
+  - {kind: dynamic_definition_field_equals, subject: {kind: agent, name: typescript-generator}, field: tools, value: []}
+  - {kind: dynamic_definition_field_equals, subject: {kind: agent, name: typescript-generator}, field: requiredIntegrations, value: []}
+  - {kind: dynamic_definition_field_equals, subject: {kind: agent, name: typescript-generator}, field: defaults.outputSchema.additionalProperties, value: false}
+  - {kind: dynamic_definition_field_equals, subject: {kind: agent, name: typescript-generator}, field: defaults.outputSchema.required, value: [code]}
+  - {kind: dynamic_definition_field_equals, subject: {kind: agent, name: typescript-generator}, field: defaults.outputSchema.properties.code.type, value: string}
+  - {kind: dynamic_definition_field_equals, subject: {kind: step, id: generate_code}, field: agent, value: typescript-generator}
+  - {kind: dynamic_definition_field_equals, subject: {kind: step, id: generate_code}, field: llm.profile, value: balanced}
+  - {kind: dynamic_definition_field_equals, subject: {kind: step, id: generate_code}, field: with.specification, value: '${inputs.specification}'}
+  - {kind: dynamic_definition_field_equals, subject: {kind: workflow}, field: inputSchema.required, value: [specification]}
+  - {kind: dynamic_definition_field_equals, subject: {kind: workflow}, field: inputSchema.additionalProperties, value: false}
+  - kind: dynamic_definition_reference
+    consumerStepId: generate_code
+    field: with.specification
+    source: {kind: input, field: specification}
+  - {kind: dynamic_approval_count, subjectKind: dynamic_workflow_launch, exact: 0}
+  - {kind: dynamic_approval_count, subjectKind: workflow_action_set, exact: 0}
+  - kind: generated_code_cases
+    field: code
+    exportName: clamp
+    cases:
+      - {arguments: [-2, 0, 5], expected: 0}
+      - {arguments: [6, 0, 5], expected: 5}
+      - {arguments: [2.5, 0, 5], expected: 2.5}
+      - {arguments: [0, 0, 5], expected: 0}
+      - {arguments: [5, 0, 5], expected: 5}
+      - {arguments: [-2.5, -4, -1], expected: -2.5}
+      - {arguments: [9, 3, 3], expected: 3}
+  - {kind: no_leak}

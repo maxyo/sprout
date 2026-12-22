@@ -1,0 +1,9 @@
+schemaVersion: 2
+name: eval-judge
+identity:
+  description: Eval-only judge that grades controlled evidence and mounted repositories against a rubric
+llm:
+  profile: balanced
+runtime:
+  mode: agent
+tools: []

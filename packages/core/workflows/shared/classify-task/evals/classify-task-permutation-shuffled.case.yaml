@@ -1,0 +1,38 @@
+id: classify-task-permutation-shuffled
+description: Keeps the same exact expected profile after reordering semantically equivalent visible arrays.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 1200000
+suites:
+  - classify-task
+  - classification-permutation
+matrix:
+  providers:
+    - codex
+workflow: self
+inputsFile: ./fixtures/input.permutation-shuffled.json
+checks:
+  - kind: envelope_success
+  - kind: output_field_equals
+    field: profile.taskKey
+    value: sprout:eval-permutation-feature
+  - kind: output_field_equals
+    field: profile.kind
+    value: feature
+  - kind: output_field_equals
+    field: profile.scope
+    value: component
+  - kind: output_field_equals
+    field: profile.criticality
+    value: low
+  - kind: output_field_matches
+    field: profile.confidence
+    pattern: ^(?:high|very_high)$
+  - kind: output_field_equals
+    field: profile.evidences.0.id
+    value: 00000000-0000-4000-8000-000000000432
+  - kind: output_field_contains
+    field: profile.evidences.0.summary
+    value: acknowledgement badge
+  - kind: no_leak

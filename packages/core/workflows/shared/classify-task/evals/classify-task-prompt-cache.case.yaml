@@ -1,0 +1,30 @@
+id: classify-task-prompt-cache
+description: Warms and then verifies provider caching for the exact task-classifier system prompt.
+type: workflow
+trials: 2
+passThreshold: 1
+timeoutMs: 1200000
+suites:
+  - classify-task
+  - classification-prompt-cache
+matrix:
+  providers: [codex]
+workflow: self
+inputsFile: ./fixtures/input.valid.json
+checks:
+  - kind: envelope_success
+  - kind: output_field_equals
+    field: profile.kind
+    value: feature
+  - kind: prompt_cache
+    agent: task-classifier
+    workflowNodeId: classify
+    expectedSystemPromptSha256: 44dbf73c743f0a299ee4a88ba5a22db9389a69cc4e659ef1e3342171017f1859
+    expectedSystemPromptCharCount: 8258
+    expectedCompiledInstructionsSha256: 46d97081782eebd4b3f247afdcc4e68e39ed48adb3f49ba2dd631697ef90090c
+    expectedCompiledInstructionsCharCount: 9678
+    expectedResponseContractSha256: df1177531448df66c3168230f02d758924dd424515fd906478a1578ee0de976f
+    expectedResponseContractCharCount: 1399
+    minCachedInputTokens: 1024
+    fromTrial: 1
+  - kind: no_leak

@@ -1,0 +1,174 @@
+dslVersion: 3
+name: review-plan
+entrypoint: false
+description: Independently reviews one technical plan draft and decides whether it may be implemented.
+goal: Approve an implementable plan, or state exactly what must change before it is.
+agents:
+  include:
+    - ../agents
+# The draft, not the finished plan. Identifiers, hashes and derived values are
+# assigned once, after planning has settled — so the reviewer judges what the
+# planner actually wrote and addresses steps by the draft indices that survive
+# that projection unchanged.
+inputSchema:
+  type: object
+  additionalProperties: false
+  required: [ task, draft, orientation, depth, repositories, repositoryGaps ]
+  properties:
+    task:
+      $ref: sprout://contracts/task
+    amendments:
+      $ref: sprout://contracts/scm-planning-amendments
+      default: { requirements: [], constraints: [], removedIntent: [] }
+    draft:
+      $ref: sprout://contracts/technical-plan-draft
+    orientation:
+      anyOf:
+        - $ref: sprout://contracts/repository-orientation
+        - type: 'null'
+      description: What the scout learned about the repositories, or null on the light path.
+    depth:
+      anyOf:
+        - $ref: sprout://contracts/scm-research-depth
+        - type: 'null'
+      description: How much research the draft was built on, or null when unknown.
+    repositories:
+      type: array
+      minItems: 1
+      maxItems: 17
+      description: Every prepared planning checkout, the primary one first.
+      items:
+        $ref: sprout://contracts/scm-planning-workspace-entry
+    repositoryGaps:
+      type: array
+      maxItems: 32
+      description: >-
+        Repository dependencies nobody could place. Each one is a blocking question of the finished plan, so any gap blocks the verdict.
+      items:
+        $ref: sprout://contracts/scm-planning-repository-gap
+outputSchema: sprout://contracts/scm-plan-review-verdict
+steps:
+  draft:
+    agent: plan-reviewer
+    mounts: "${inputs.repositories.map((entry) => (entry.mount))}"
+    llm:
+      profile: smart
+      reasoningEffort: high
+    with:
+      task: ${inputs.task}
+      amendments: ${inputs.amendments}
+      plan: ${inputs.draft}
+      orientation: ${inputs.orientation}
+      depth: ${inputs.depth}
+      repositories: ${inputs.repositories}
+      repositoryGaps: ${inputs.repositoryGaps}
+  coverage:
+    report: internal
+    value:
+      uncoveredAcceptanceCriterionIds: >-
+        ${inputs.task.acceptanceCriteria.filter((criterion) => (((!inputs.draft.steps.some((step) => (memberOf(criterion.id, step.acceptanceCriterionIds)))) || (!inputs.draft.testCases.some((testCase) => (memberOf(criterion.id, testCase.acceptanceCriterionIds))))))).map((criterion) => (criterion.id))}
+    outputSchema:
+      type: object
+      additionalProperties: false
+      required: [ uncoveredAcceptanceCriterionIds ]
+      properties:
+        uncoveredAcceptanceCriterionIds:
+          type: array
+          maxItems: 128
+          description: Acceptance criterion ids no draft step and no draft test case covers.
+          items:
+            type: string
+            description: Uncovered acceptance criterion id.
+            pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+  # `status`, `reasonCode` and `nextAction` answer the same question at three
+  # levels of detail, so one ordered table decides all three at once: the first
+  # true row is the most severe defect, and its whole verdict wins.
+  #
+  # Nothing here checks that the plan audits correctness and tests: the
+  # deterministic projection adds both to every finished plan, so a rule about
+  # them could never fire. A domain the risks demand but the plan skipped is a
+  # real defect, and that is `missingAuditDomainRefs`.
+  decision:
+    report: internal
+    select:
+      - when: >-
+          ${((inputs.draft.questions.some((question) => (question.blocking)) || inputs.task.openQuestions.some((question) => (question.blocking))) || (size(inputs.repositoryGaps) > 0))}
+        value:
+          status: blocked
+          reasonCode: awaiting_answers
+          nextAction: resolve_questions
+      - when: "${(!steps.draft.output.coverageComplete)}"
+        value:
+          status: blocked
+          reasonCode: plan_or_source_stale
+          nextAction: retry_review
+      - when: "${(size(steps.draft.output.missingAuditDomainRefs) > 0)}"
+        value:
+          status: changes_requested
+          reasonCode: required_audit_domain_missing
+          nextAction: revise_plan
+      - when: "${(size(steps.coverage.output.uncoveredAcceptanceCriterionIds) > 0)}"
+        value:
+          status: changes_requested
+          reasonCode: acceptance_criteria_uncovered
+          nextAction: revise_plan
+      - when: >-
+          ${(((steps.draft.output.assessedComplexityLevel === "high") && (inputs.draft.complexityLevel !== "high")) || ((steps.draft.output.assessedComplexityLevel === "medium") && (inputs.draft.complexityLevel === "low")))}
+        value:
+          status: changes_requested
+          reasonCode: complexity_understated
+          nextAction: revise_plan
+      - when: >-
+          ${(steps.draft.output.findings.some((finding) => ((finding.severity === "blocking"))) || (!steps.draft.output.approvable))}
+        value:
+          status: changes_requested
+          reasonCode: plan_changes_required
+          nextAction: revise_plan
+      - value:
+          status: approved
+          reasonCode: plan_approved
+          nextAction: none
+    outputSchema:
+      type: object
+      additionalProperties: false
+      required: [ status, reasonCode, nextAction ]
+      properties:
+        status:
+          enum: [ approved, changes_requested, blocked ]
+          description: Only "approved" admits the draft to implementation.
+        reasonCode:
+          enum:
+            - plan_approved
+            - plan_changes_required
+            - required_audit_domain_missing
+            - acceptance_criteria_uncovered
+            - complexity_understated
+            - awaiting_answers
+            - plan_or_source_stale
+          description: Stable code naming the defect that decided the status.
+        nextAction:
+          enum:
+            - none
+            - revise_plan
+            - resolve_questions
+            - refresh_context
+            - decompose
+            - retry_review
+          description: What has to happen next. "none" only for an approved draft.
+  verdict:
+    report: internal
+    value:
+      status: ${steps.decision.output.status}
+      reasonCode: ${steps.decision.output.reasonCode}
+      nextAction: ${steps.decision.output.nextAction}
+      summary: ${steps.draft.output.summary}
+      # Uncovered acceptance criteria are a defect the reviewer may not have
+      # noticed, so the deterministic check publishes its own blocking finding
+      # and gives up one model finding slot to stay inside the bound.
+      findings: >-
+        ${take(take(steps.draft.output.findings.map((finding) => (({"category": finding.category, "severity": finding.severity, "summary": finding.summary, "detail": finding.detail, "remediation": finding.remediation, "stepIndices": finding.stepIndices.filter((index) => ((index < size(inputs.draft.steps))))}))), ((size(steps.coverage.output.uncoveredAcceptanceCriterionIds) > 0) ? 63 : 64)).concat(((size(steps.coverage.output.uncoveredAcceptanceCriterionIds) > 0) ? [({"category": "scope", "severity": "blocking", "summary": "The plan does not cover every acceptance criterion.", "detail": "At least one required behaviour is missing from its implementation steps or test cases.", "remediation": "Add explicit implementation steps and test cases for every uncovered acceptance criterion.", "stepIndices": []})] : [])), 64)}
+      uncoveredAcceptanceCriterionIds: ${steps.coverage.output.uncoveredAcceptanceCriterionIds}
+      coverageComplete: ${steps.draft.output.coverageComplete}
+      reviewedAt: ${requirePresent(steps.draft.runtime.finishedAt, "Reviewer completion timestamp is missing.")}
+    outputSchema: sprout://contracts/scm-plan-review-verdict
+returns: ${steps.verdict.output}

@@ -1,0 +1,22 @@
+schemaVersion: 2
+name: "@sprout/calendar/calendar-master"
+identity:
+  description: Specialized Google Calendar agent — events, availability
+llm:
+  profile: balanced
+runtime:
+  mode: direct
+tools:
+  - list_calendars
+  - list_events
+  - get_event
+  - search_events
+  - get_free_busy
+  - create_event
+  - update_event
+  - delete_event
+  - rsvp_event
+  - ask_user
+  - ask_user_form
+requiredIntegrations:
+  - google

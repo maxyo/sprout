@@ -1,0 +1,10 @@
+schemaVersion: 2
+name: bench-memory-judge
+identity:
+  description: Isolated smart-profile judge for the Sprout memory benchmark
+llm:
+  profile: smart
+  reasoningEffort: high
+runtime:
+  mode: direct
+tools: []

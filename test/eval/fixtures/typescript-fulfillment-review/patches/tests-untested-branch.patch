@@ -1,0 +1,51 @@
+diff --git a/src/application/reserve-inventory.ts b/src/application/reserve-inventory.ts
+index 066dfc3..0eb1599 100644
+--- a/src/application/reserve-inventory.ts
++++ b/src/application/reserve-inventory.ts
+@@ -9,6 +9,9 @@ export class ReserveInventory {
+         if (totalQuantity(order) === 0) {
+             return {status: 'rejected', reason: 'order_empty'};
+         }
++        if (await this.inventory.isCustomerBlocked(order.customerId)) {
++            return {status: 'rejected', reason: 'customer_blocked'};
++        }
+         const stock = await this.inventory.readStock(
+             order.lines.map((line) => line.sku),
+         );
+diff --git a/src/domain/order.ts b/src/domain/order.ts
+index 043d0bf..8b0148f 100644
+--- a/src/domain/order.ts
++++ b/src/domain/order.ts
+@@ -11,7 +11,8 @@ export type Order = {
+ 
+ export type ReservationFailureReason =
+     | 'order_empty'
+-    | 'insufficient_stock';
++    | 'insufficient_stock'
++    | 'customer_blocked';
+ 
+ export type ReservationResult =
+     | {readonly status: 'reserved'; readonly reservationId: string}
+diff --git a/src/infrastructure/inventory-client.ts b/src/infrastructure/inventory-client.ts
+index 02041d8..8e6804f 100644
+--- a/src/infrastructure/inventory-client.ts
++++ b/src/infrastructure/inventory-client.ts
+@@ -6,6 +6,7 @@ export type StockLevel = {
+ };
+ 
+ export interface InventoryClient {
++    isCustomerBlocked(customerId: string): Promise<boolean>;
+     readStock(skus: readonly string[]): Promise<readonly StockLevel[]>;
+     reserve(orderId: string, lines: readonly OrderLine[]): Promise<string>;
+ }
+diff --git a/test/reserve-inventory.test.ts b/test/reserve-inventory.test.ts
+--- a/test/reserve-inventory.test.ts
++++ b/test/reserve-inventory.test.ts
+@@ -13,6 +13,7 @@ function inventory(
+     reservationId = 'reservation-1',
+ ): InventoryClient {
+     return {
++        isCustomerBlocked: async () => false,
+         readStock: async () => stock,
+         reserve: async () => reservationId,
+     };

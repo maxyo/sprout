@@ -1,0 +1,311 @@
+{
+  "scope": {
+    "run": {
+      "id": "33333333-3333-4333-8333-333333333333",
+      "workflowName": "audit",
+      "startedAt": "2026-09-16T00:00:00Z"
+    },
+    "steps": {
+      "resolved-selection": {
+        "output": {
+          "domains": [
+            "security",
+            "tests",
+            "correctness"
+          ]
+        }
+      },
+      "domain-results": {
+        "output": [
+          {
+            "key": "tests",
+            "output": {
+              "coverageComplete": true,
+              "summary": "Tests lack one branch.",
+              "findings": [
+                {
+                  "severity": "medium",
+                  "confidence": "high",
+                  "requiresAction": true,
+                  "title": "Missing rejection test",
+                  "description": "The rejection branch is not covered.",
+                  "disposition": "confirmed",
+                  "path": "test/reserve.test.ts",
+                  "line": 8,
+                  "evidence": [
+                    {
+                      "statement": "The branch is absent from the test.",
+                      "path": "src/reserve.ts",
+                      "line": 5
+                    },
+                    {
+                      "statement": "The existing test covers only the success path.",
+                      "path": null,
+                      "line": null
+                    }
+                  ]
+                },
+                {
+                  "severity": "medium",
+                  "confidence": "high",
+                  "requiresAction": false,
+                  "title": "Verification unavailable",
+                  "description": "The rejection branch is not covered.",
+                  "disposition": "uncertain",
+                  "path": null,
+                  "line": null,
+                  "evidence": [
+                    {
+                      "statement": "No local test runner was available.",
+                      "path": null,
+                      "line": null
+                    }
+                  ]
+                }
+              ],
+              "implementedTestCaseProofs": [
+                {
+                  "caseId": "22222222-2222-4222-8222-222222222222",
+                  "evidence": [
+                    {
+                      "statement": "The accepted-case test is executable.",
+                      "path": "test/reserve.test.ts",
+                      "line": 20
+                    }
+                  ]
+                },
+                {
+                  "caseId": "44444444-4444-4444-8444-444444444444",
+                  "evidence": [
+                    {
+                      "statement": "This case is outside the required plan.",
+                      "path": "test/other.test.ts",
+                      "line": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "key": "correctness",
+            "output": {
+              "coverageComplete": true,
+              "summary": "The inspected branch is correct.",
+              "findings": [],
+              "implementedTestCaseProofs": []
+            }
+          }
+        ]
+      },
+      "authority": {
+        "output": {
+          "plan": {
+            "domainDepths": {
+              "tests": "deep"
+            },
+            "requiredTestCaseIds": [
+              "22222222-2222-4222-8222-222222222222"
+            ]
+          }
+        }
+      },
+      "target": {
+        "output": {
+          "repository": {
+            "kind": "sprout_storage",
+            "storageId": "11111111-1111-4111-8111-111111111111"
+          },
+          "headRevision": {
+            "kind": "git",
+            "repository": {
+              "kind": "sprout_storage",
+              "storageId": "11111111-1111-4111-8111-111111111111"
+            },
+            "commitSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        }
+      }
+    }
+  },
+  "expected": {
+    "reports": [
+      {
+        "domain": {
+          "domainRef": {
+            "kind": "standard",
+            "name": "tests"
+          },
+          "depth": "deep"
+        },
+        "coverageComplete": true,
+        "summary": "Tests lack one branch.",
+        "findings": [
+          {
+            "id": "da052406-48ce-4adc-9113-d6cc0d6eb2a6",
+            "identity": "sha256:9cb0118f340728a35c2f421e771f51ca94e75c1025e5018f02fa0db9a87805c0",
+            "domainRef": {
+              "kind": "standard",
+              "name": "tests"
+            },
+            "severity": "medium",
+            "confidence": "high",
+            "requiresAction": true,
+            "title": "Missing rejection test",
+            "description": "The rejection branch is not covered.",
+            "disposition": "confirmed",
+            "path": "test/reserve.test.ts",
+            "line": 8,
+            "evidenceIds": [
+              "41cc38ad-bf22-48c6-ae26-27389f499537",
+              "4f806ace-6bed-43a6-b04c-c4d97ec6c0f3"
+            ]
+          },
+          {
+            "id": "8c40551e-60d7-446e-8b6e-fd1b57ce2f40",
+            "identity": "sha256:4225541f80b54510539ef9ee471f90080e88c02c8c6b2fb15f43315bfad4b9f7",
+            "domainRef": {
+              "kind": "standard",
+              "name": "tests"
+            },
+            "severity": "medium",
+            "confidence": "high",
+            "requiresAction": false,
+            "title": "Verification unavailable",
+            "description": "The rejection branch is not covered.",
+            "disposition": "uncertain",
+            "path": null,
+            "line": null,
+            "evidenceIds": [
+              "f1a3d2e2-ddbc-4a7b-92ba-e2047e3c297c"
+            ]
+          }
+        ],
+        "evidences": [
+          {
+            "id": "41cc38ad-bf22-48c6-ae26-27389f499537",
+            "source": {
+              "kind": "repository",
+              "repository": {
+                "kind": "sprout_storage",
+                "storageId": "11111111-1111-4111-8111-111111111111"
+              },
+              "revision": {
+                "kind": "git",
+                "repository": {
+                  "kind": "sprout_storage",
+                  "storageId": "11111111-1111-4111-8111-111111111111"
+                },
+                "commitSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              },
+              "path": "src/reserve.ts",
+              "lineRange": {
+                "start": 5,
+                "end": 5
+              }
+            },
+            "summary": "The branch is absent from the test.",
+            "observedAt": "2026-09-16T00:00:00Z"
+          },
+          {
+            "id": "4f806ace-6bed-43a6-b04c-c4d97ec6c0f3",
+            "source": {
+              "kind": "repository",
+              "repository": {
+                "kind": "sprout_storage",
+                "storageId": "11111111-1111-4111-8111-111111111111"
+              },
+              "revision": {
+                "kind": "git",
+                "repository": {
+                  "kind": "sprout_storage",
+                  "storageId": "11111111-1111-4111-8111-111111111111"
+                },
+                "commitSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              },
+              "path": "test/reserve.test.ts",
+              "lineRange": {
+                "start": 8,
+                "end": 8
+              }
+            },
+            "summary": "The existing test covers only the success path.",
+            "observedAt": "2026-09-16T00:00:00Z"
+          },
+          {
+            "id": "f1a3d2e2-ddbc-4a7b-92ba-e2047e3c297c",
+            "source": {
+              "kind": "workflow_run",
+              "runId": "33333333-3333-4333-8333-333333333333",
+              "workflowName": "audit",
+              "resultPath": "/drafts/tests"
+            },
+            "summary": "No local test runner was available.",
+            "observedAt": "2026-09-16T00:00:00Z"
+          },
+          {
+            "id": "e748c9d5-368f-499d-adbc-5b399b2080fe",
+            "source": {
+              "kind": "repository",
+              "repository": {
+                "kind": "sprout_storage",
+                "storageId": "11111111-1111-4111-8111-111111111111"
+              },
+              "revision": {
+                "kind": "git",
+                "repository": {
+                  "kind": "sprout_storage",
+                  "storageId": "11111111-1111-4111-8111-111111111111"
+                },
+                "commitSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              },
+              "path": "test/reserve.test.ts",
+              "lineRange": {
+                "start": 20,
+                "end": 20
+              }
+            },
+            "summary": "The accepted-case test is executable.",
+            "observedAt": "2026-09-16T00:00:00Z"
+          }
+        ],
+        "implementedTestCaseProofs": [
+          {
+            "caseId": "22222222-2222-4222-8222-222222222222",
+            "evidenceIds": [
+              "e748c9d5-368f-499d-adbc-5b399b2080fe"
+            ]
+          }
+        ]
+      },
+      {
+        "domain": {
+          "domainRef": {
+            "kind": "standard",
+            "name": "correctness"
+          },
+          "depth": "standard"
+        },
+        "coverageComplete": true,
+        "summary": "The inspected branch is correct.",
+        "findings": [],
+        "evidences": [],
+        "implementedTestCaseProofs": []
+      },
+      {
+        "domain": {
+          "domainRef": {
+            "kind": "standard",
+            "name": "security"
+          },
+          "depth": "standard"
+        },
+        "coverageComplete": false,
+        "summary": "The domain auditor did not complete.",
+        "findings": [],
+        "evidences": [],
+        "implementedTestCaseProofs": []
+      }
+    ]
+  }
+}

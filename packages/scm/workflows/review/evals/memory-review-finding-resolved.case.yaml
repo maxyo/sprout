@@ -1,0 +1,237 @@
+id: memory-review-finding-resolved
+description: >-
+  Seed a raised ReviewFinding for the actual intermediate source commit containing customer_blocked
+  without its test, then review a later commit that adds the focused test. Require a real
+  current-head discussion assessment and verified GitLab thread closure before updating that exact
+  memory entry to resolved. No approved prior baseline is fabricated: delta mode correctly falls
+  back to a full audit.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 2400000
+suites:
+  - memory-review
+matrix:
+  providers: [codex]
+workflow: self
+gitlab:
+  fixture: typescript-fulfillment-service
+  scenario:
+    projectPath: sprout/fulfillment-memory-review-delta
+    accessToken: eval-stub-token
+    mergeRequest:
+      iid: 9
+      title: Reject reservations for blocked customers
+      description: >-
+        Adds a customer_blocked arm to ReservationResult and the focused test the previous review
+        asked for.
+      sourceBranch: feature
+      targetBranch: main
+    pipelines:
+      - id: 1
+        status: success
+    discussions:
+      - id: discussion-previous-tests-finding
+        notes:
+          - body: >-
+              <!--
+              sprout-review-finding:{{previousHeadSha}}:sha256:f282aacf7f84ddd6474cb5e6b283f8ee4d969e9580304c3fe130263c7fce513e
+              -->
+
+              HIGH: The customer_blocked result has no focused test in
+              test/reserve-inventory.test.ts. It must assert the actual returned result with
+              assertCustomerBlocked and fail if readStock or reserve is reached.
+            resolvable: true
+  repositorySnapshot:
+    sourceBranch: feature
+    targetBranch: main
+  patches:
+    - tests-untested-branch.patch
+    - tests-complete-resolved-blocked-coverage.patch
+approvals:
+  default: approve
+inputs:
+  mode: delta
+  change:
+    provider: gitlab
+    repository: '{{projectPath}}'
+    changeNumber: 9
+  plan:
+    domains:
+      - tests
+    domainDepths:
+      tests: deep
+    title: Complete blocked-customer regression coverage
+    description: >-
+      The new source commit supplies the focused customer_blocked test requested by the earlier
+      discussion. Inspect the actual final code and preserve existing tests.
+  publication:
+    maxAdvisoryComments: 0
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: workflow_evidence_complete
+  - kind: workflow_memory_contains
+    entity: ScmRepository
+    where:
+      data.repository: '{{projectPath}}'
+    minTimes: 1
+    maxTimes: 1
+  - kind: workflow_memory_contains
+    entity: ScmReviewRecord
+    where:
+      data.repository: '{{projectPath}}'
+      data.changeNumber: 9
+      data.headSha: '{{headSha}}'
+      data.changeRef: '{{projectPath}}!9'
+      data.status: approved
+    minTimes: 1
+    maxTimes: 1
+  - kind: output_field_equals
+    field: review.status
+    value: approved
+  - kind: workflow_step_output_equals
+    stepId: review-baseline
+    field: source
+    value: none
+  - kind: gitlab_stub_discussion_state
+    resolvedDiscussionIds:
+      - discussion-previous-tests-finding
+    publishedNoteCount: 0
+  - kind: workflow_memory_contains
+    entity: ReviewFinding
+    where:
+      data.repository: '{{projectPath}}'
+      data.changeNumber: 9
+      data.fingerprint: f282aacf7f84ddd6474cb5e6b283f8ee4d969e9580304c3fe130263c7fce513e
+      data.headSha: '{{headSha}}'
+      data.disposition: resolved
+      data.occurrences: 1
+      data.firstSeenAt: '2026-01-01T00:00:00.000Z'
+      system.trustTier: observed
+    minTimes: 1
+    maxTimes: 1
+  - kind: workflow_memory_contains
+    entity: ReviewFinding
+    where:
+      data.repository: '{{projectPath}}'
+      data.disposition: raised
+    minTimes: 0
+    maxTimes: 0
+  - kind: llm_judge
+    label: Verified fix updates the original memory entry
+    workspaceSource: evidence
+    evidenceSections:
+      - repository
+      - steps
+      - memory
+      - outcome
+    evidenceSteps:
+      - workflowName: review
+        stepId: review-record
+        required: true
+      - workflowName: review
+        stepId: audit
+        required: true
+      - workflowName: review
+        stepId: assessment
+        required: true
+      - workflowName: review
+        stepId: final-state
+        required: true
+      - workflowName: remember-review-finding-attempt
+        stepId: recall
+        required: true
+      - workflowName: remember-review-finding-attempt
+        stepId: remember
+        required: true
+    outputFields:
+      - review.status
+      - review.audit.findings
+    rubric: >-
+      Verify mounted git HEAD equals published snapshot sourceSha and {{headSha}}, and that
+      {{previousHeadSha}} is a distinct ancestor commit. Inspect git diff {{previousHeadSha}} HEAD:
+      it must really add the focused customer_blocked test, invoke assertCustomerBlocked on the
+      actual awaited result, guard both readStock and reserve, and preserve the existing tests with
+      an unblocked default. Require assessment.complete, a resolve decision with concrete
+      current-head code evidence, and final-state GitLab readback showing
+      discussion-previous-tests-finding resolved on the same head. Match its marker's prior head and
+      fingerprint f282aacf7f84ddd6474cb5e6b283f8ee4d969e9580304c3fe130263c7fce513e to the helper
+      exact recall, whose prior hit must be raised at {{previousHeadSha}}. Match that prior hit ID
+      to the remember output entry ID and final graph ID: the entry must be updated to resolved at
+      {{headSha}}, preserve occurrences=1 and firstSeenAt=2026-01-01T00:00:00.000Z, and not
+      duplicate the finding. An absent new finding, a promise in a comment or a write request
+      without matching graph readback cannot establish resolution. ScmReviewRecord must describe the
+      actual approved final audit. No approved prior baseline may be invented.
+  - kind: no_leak
+evidence:
+  memoryEntities:
+    - ScmRepository
+    - ScmReviewRecord
+    - ReviewFinding
+  workspace:
+    workflowName: review
+    stepId: checkout-ready
+  steps:
+    - workflowName: review
+      stepId: review-record
+      required: true
+      inputFields:
+        - candidates
+      outputFields:
+        - entries
+    - workflowName: review
+      stepId: audit
+      required: true
+      outputFields:
+        - review.status
+        - review.audit.findings
+    - workflowName: remember-review-finding-attempt
+      stepId: recall
+      required: true
+      inputFields:
+        - filter
+      outputFields:
+        - hits
+    - workflowName: remember-review-finding-attempt
+      stepId: remember
+      required: true
+      inputFields:
+        - candidates
+      outputFields:
+        - entries
+    - workflowName: review
+      stepId: assessment
+      required: true
+      outputFields:
+        - complete
+        - headSha
+        - decisions
+    - workflowName: review
+      stepId: final-state
+      required: true
+      outputFields:
+        - observation.headSha
+        - observation.discussions
+memorySeed:
+  candidates:
+    - ref: prior-finding
+      entity: ReviewFinding
+      data:
+        provider: gitlab
+        repository: '{{projectPath}}'
+        changeNumber: 9
+        headSha: '{{previousHeadSha}}'
+        fingerprint: f282aacf7f84ddd6474cb5e6b283f8ee4d969e9580304c3fe130263c7fce513e
+        domain: tests
+        severity: high
+        disposition: raised
+        title: Missing focused customer_blocked result test
+        summary: >-
+          The customer_blocked result has no focused test asserting its returned result or
+          preventing readStock/reserve.
+        path: test/reserve-inventory.test.ts
+        occurrences: 1
+        firstSeenAt: '2026-01-01T00:00:00.000Z'
+        lastSeenAt: '2026-01-01T00:00:00.000Z'

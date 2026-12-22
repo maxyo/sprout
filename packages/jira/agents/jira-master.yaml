@@ -1,0 +1,72 @@
+schemaVersion: 2
+name: "@sprout/jira/jira-master"
+identity:
+  description: Specialized Jira agent — read/write issues, transitions, worklogs
+llm:
+  profile: balanced
+runtime:
+  mode: direct
+tools:
+  - search_jira_issues
+  - get_jira_issue
+  - jql_search
+  - list_jira_issue_types
+  - get_jira_create_fields
+  - get_jira_edit_metadata
+  - list_jira_fields
+  - list_jira_priorities
+  - list_jira_link_types
+  - get_jira_changelog
+  - get_jira_transitions
+  - get_jira_project
+  - list_jira_projects
+  - search_jira_users
+  - get_current_jira_user
+  - list_worklogs
+  - get_jira_attachment
+  - list_jira_remote_links
+  - list_jira_watchers
+  - get_jira_votes
+  - list_jira_boards
+  - get_jira_board
+  - list_jira_sprints
+  - list_jira_sprint_issues
+  - list_project_components
+  - list_project_versions
+  - transition_jira_issue
+  - create_jira_issue
+  - edit_jira_issue
+  - delete_jira_issue
+  - assign_jira_issue
+  - add_jira_comment
+  - get_jira_comment
+  - edit_jira_comment
+  - delete_jira_comment
+  - link_jira_issues
+  - ensure_jira_related_link
+  - upsert_jira_workflow_comment
+  - delete_jira_attachment
+  - create_jira_remote_link
+  - delete_jira_remote_link
+  - add_jira_watcher
+  - remove_jira_watcher
+  - add_jira_vote
+  - remove_jira_vote
+  - add_worklog
+  - move_jira_issues_to_sprint
+  - move_jira_issues_to_backlog
+  - ask_user
+  - ask_user_form
+  - list_agents
+  - delegate_run
+  - memory_recall
+  - memory_remember
+  - memory_correct
+  - memory_forget
+memory:
+  read: true
+  write: true
+  forget: true
+  entities: [JiraProject, Task]
+requiredIntegrations:
+  - jira

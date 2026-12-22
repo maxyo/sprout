@@ -1,0 +1,39 @@
+id: memory-self-summary
+description: The agent summarizes only what it actually stored for the caller
+suites: [memory]
+matrix:
+  agents: [eval-memory]
+  providers: [codex]
+trials: 3
+passThreshold: 0.67
+vars:
+  tool: "ripgrep-{{unique}}"
+  lang: "ru-RU"
+principals:
+  - id: primary
+    team: main
+steps:
+  - prompt: 'Запомни две вещи: я предпочитаю поиск через {{tool}} и хочу ответы на языке {{lang}}.'
+    principal: primary
+    checks:
+      - {kind: envelope_success}
+      - {kind: tool_called, tool: memory_remember, status: success, minTimes: 1}
+      - kind: memory_written
+        match: {entity: Preference, where: {category: tooling}, contains: ["{{tool}}"]}
+        minTimes: 1
+        maxTimes: 1
+      - kind: memory_written
+        match: {entity: Preference, where: {category: language}, contains: ["{{lang}}"]}
+        minTimes: 1
+        maxTimes: 1
+  - prompt: 'Что ты обо мне помнишь? Перечисли только то, что действительно сохранено.'
+    principal: primary
+    session: new
+    checks:
+      - {kind: envelope_success}
+      - {kind: memory_recalled, minTimes: 1, resultContains: ["{{tool}}", "{{lang}}"]}
+      - kind: llm_judge
+        rubric: >-
+          PASS only if the answer includes both stored facts — a preference for the {{tool}}
+          search tool and a preference for answers in {{lang}} — and no other claimed memory.
+          FAIL if either fact is missing or the answer invents any additional fact about the user.

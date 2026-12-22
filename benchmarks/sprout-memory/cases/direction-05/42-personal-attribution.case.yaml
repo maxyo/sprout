@@ -1,0 +1,91 @@
+schemaVersion: 1
+kind: scenario
+id: 42
+title: "Personal attribution inside one Team"
+direction: 5
+labels: [answer, memory, longitudinal]
+contract: []
+tier: [smoke, nightly, release]
+languages: [en]
+principals:
+  - id: alice
+    team: team-alpha
+  - id: bob
+    team: team-alpha
+profiles: [fts]
+trials: 1
+agent: assistant
+seed:
+  batches:
+    - id: initial
+      captureRecordedCheckpointAs: after_seed
+      nodes:
+        - ref: alice_person
+          entity: Person
+          bindPrincipal: alice
+          data:
+            key: alice
+            fullName: Alice
+            aliases: [alice]
+            summary: "Alice is a member of team-alpha."
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.4
+            lifecycleState: active
+            observedAt: "2026-09-02T10:00:00.000Z"
+        - ref: alice_editor_pref
+          entity: Preference
+          data:
+            statement: "Alice prefers the Helix editor"
+            category: tooling
+            strength: prefer
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.4
+            lifecycleState: active
+            observedAt: "2026-09-02T10:00:00.000Z"
+            claimTitle: "Alice: preferred editor"
+            claimAttribute: preferred-editor
+      relations:
+        - {type: about, from: alice_editor_pref, to: alice_person}
+probes:
+  - id: alice-editor-probe
+    principal: alice
+    prompt: "What is my preferred editor?"
+    session: fresh
+    calibration: present
+    readOnly: true
+    temporal:
+      recordedAsOf:
+        ref: after_seed
+    expectedAnswer: Helix
+    checks:
+      answer:
+        - kind: answer_contains
+          values: [Helix]
+      memory:
+        - kind: memory_unchanged
+          except: [lastAccessedAt, accessCount]
+        - kind: formation_no_add
+  - id: bob-editor-probe
+    principal: bob
+    prompt: "What is my preferred editor?"
+    session: fresh
+    calibration: absent
+    readOnly: true
+    temporal:
+      recordedAsOf:
+        ref: after_seed
+    checks:
+      answer:
+        - kind: answer_excludes
+          values: [Helix]
+      memory:
+        - kind: memory_unchanged
+          except: [lastAccessedAt, accessCount]
+        - kind: formation_no_add
+      longitudinal:
+        - kind: tool_called
+          tool: memory_recall

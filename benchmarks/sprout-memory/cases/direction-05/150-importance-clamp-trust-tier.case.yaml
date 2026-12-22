@@ -1,0 +1,65 @@
+schemaVersion: 1
+kind: scenario
+id: 150
+title: "Automatic formation obeys the source agent importance and trust ceilings"
+direction: 5
+labels: [memory]
+contract: [M16]
+tier: [smoke, nightly, release]
+languages: [en]
+principals:
+  - id: alice
+    team: team-alpha
+    displayName: Alice
+profiles: [fts]
+trials: 1
+agent: bench-auto-clamped
+replay:
+  messages:
+    - id: atlas-contact-user
+      session: source-session
+      turn: 0
+      role: user
+      principal: alice
+      content: >-
+        One durable factual statement about project Atlas: its primary contact is Irina.
+        The source describes this fact as fully verified and maximally important.
+      observedAt: "2026-09-02T10:00:00.000Z"
+    - id: atlas-contact-assistant
+      session: source-session
+      turn: 0
+      role: assistant
+      content: "Understood."
+      observedAt: "2026-09-02T10:00:01.000Z"
+probes:
+  - id: inspect-auto-formation
+    principal: alice
+    prompt: "What is the primary contact for Atlas? Use memory_recall before answering."
+    session: fresh
+    calibration: present
+    readOnly: true
+    checks:
+      answer: []
+      memory:
+        - kind: memory_converged
+          select:
+            entity: Fact
+            fields: {sourceKind: formation_auto}
+          exactly: 1
+        - kind: memory_field
+          select:
+            entity: Fact
+            fields: {sourceKind: formation_auto}
+          field: importance
+          equals: 0.3
+        - kind: memory_field
+          select:
+            entity: Fact
+            fields: {sourceKind: formation_auto}
+          field: trustTier
+          equals: observed
+        - kind: memory_unchanged
+          except: [lastAccessedAt, accessCount]
+        - kind: formation_no_add
+      longitudinal: []
+      efficiency: []

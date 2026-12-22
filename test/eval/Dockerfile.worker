@@ -1,0 +1,10 @@
+# Eval-only overlay. Production workers must never trust the GitLab stub CA.
+ARG BASE_WORKER_IMAGE=sprout-worker:eval-base
+FROM ${BASE_WORKER_IMAGE}
+
+USER root
+COPY test/eval/certs/gitlab-stub-ca.crt \
+    /usr/local/share/ca-certificates/sprout-eval-gitlab-ca.crt
+RUN update-ca-certificates
+
+USER node

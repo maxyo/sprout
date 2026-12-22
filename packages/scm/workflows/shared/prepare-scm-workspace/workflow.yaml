@@ -1,0 +1,51 @@
+dslVersion: 3
+name: prepare-scm-workspace
+entrypoint: false
+description: Creates an SCM workspace, checks out one exact repository revision and installs its npm dependencies.
+goal: Materialize one validated, dependency-ready SCM workspace for a parent workflow.
+inputSchema: sprout://contracts/scm-workspace-preparation-input
+outputSchema: sprout://contracts/scm-prepared-workspace
+steps:
+  storage:
+    tool: storage_create
+    with:
+      name: ${inputs.workspacePlan.name}
+      description: ${inputs.workspacePlan.description}
+      type: ${inputs.workspacePlan.type}
+      owner: ${inputs.workspacePlan.owner}
+      postTerminalRetentionMs: ${inputs.postTerminalRetentionMs}
+  checkout:
+    tool: storage_checkout
+    with:
+      storage:
+        id: ${steps.storage.output.storage.id}
+        name: ${steps.storage.output.storage.name}
+        owner:
+          kind: workflow
+          id: ${steps.storage.output.storage.owner.id}
+      path: .
+      source: ${inputs.source}
+  install:
+    tool: storage_install_npm_dependencies
+    when: ${inputs.installDependencies}
+    with:
+      storage: ${steps.checkout.output.storage}
+      path: ${steps.checkout.output.path}
+  result:
+    report: internal
+    assert:
+      - message: SCM checkout did not retain its connection binding.
+        items:
+          - ${has(steps.checkout.output.connectionBindingRef)}
+    value:
+      storage: ${steps.checkout.output.storage}
+      path: .
+      repository: ${steps.checkout.output.repository}
+      repositoryUrl: ${steps.checkout.output.repositoryUrl}
+      base: ${steps.checkout.output.base}
+      head: ${steps.checkout.output.head}
+      connectionBindingRef: ${steps.checkout.output.connectionBindingRef}
+      readOnly: ${inputs.readOnly}
+      meta: ${inputs.meta}
+    outputSchema: sprout://contracts/scm-prepared-workspace
+returns: ${steps.result.output}

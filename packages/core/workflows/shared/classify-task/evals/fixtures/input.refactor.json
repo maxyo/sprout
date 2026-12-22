@@ -1,0 +1,70 @@
+{
+  "task": {
+    "key": "sprout:eval-refactor-local",
+    "title": "Split one diff parser helper into smaller pure functions",
+    "description": "Reorganize one parser helper inside the notification service without changing behavior or any public API.",
+    "target": null,
+    "acceptanceCriteria": [
+      {
+        "id": "c2606311-6701-495a-8e46-668ea823eb24",
+        "description": "The helper becomes easier to maintain without changing observable behavior.",
+        "verification": "Run the existing parser checks and confirm outputs stay identical."
+      }
+    ],
+    "requirements": [
+      {
+        "id": "40a6a796-4470-421c-8951-c632ffefdf74",
+        "text": "Keep the refactor inside one helper module."
+      }
+    ],
+    "constraints": [
+      {
+        "id": "c4d670cb-3ede-4ae1-8eb8-64d7aaf21ffc",
+        "text": "No intended behavior change is allowed."
+      }
+    ],
+    "decisions": [],
+    "dependencies": [],
+    "references": [],
+    "artifacts": [],
+    "openQuestions": []
+  },
+  "context": {
+    "coverage": {
+      "complete": true,
+      "missingRequiredSourceCount": 0,
+      "optionalOmittedSourceCount": 0,
+      "missingRequiredResolverCount": 0
+    },
+    "facts": [
+      {
+        "statement": "The requested work is a local internal reorganization inside one helper module.",
+        "evidenceIndices": [
+          0
+        ]
+      }
+    ],
+    "contradictions": [],
+    "evidenceCatalog": [
+      {
+        "evidenceIndex": 0,
+        "sourceKind": "human_principal",
+        "summary": "The task explicitly restructures one helper without changing behavior."
+      }
+    ]
+  },
+  "evidences": [
+    {
+      "id": "00000000-0000-4000-8000-00000000040a",
+      "source": {
+        "kind": "human_principal",
+        "principal": {
+          "kind": "sprout_user",
+          "userId": "00000000-0000-4000-8000-000000000001"
+        }
+      },
+      "summary": "The task explicitly restructures one helper without changing behavior.",
+      "observedAt": "2026-07-28T10:00:00.000Z"
+    }
+  ]
+}

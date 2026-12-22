@@ -1,0 +1,11 @@
+schemaVersion: 2
+name: bench-nomemory
+identity:
+  description: Benchmark-only control subject with no memory access at all
+llm:
+  profile: smart
+runtime:
+  mode: direct
+tools: []
+delegation:
+  delegable: false

@@ -1,0 +1,106 @@
+{
+  "task": {
+    "key": "sprout:eval-smoke-feature",
+    "title": "Add a summary badge to one billing report screen",
+    "description": "Add one new summary badge to an existing billing report screen inside a single service.",
+    "target": null,
+    "acceptanceCriteria": [
+      {
+        "id": "00000000-0000-4000-8000-0000000003ea",
+        "description": "The billing report screen shows the new badge.",
+        "verification": "Open the screen and confirm the badge appears."
+      }
+    ],
+    "requirements": [
+      {
+        "id": "00000000-0000-4000-8000-0000000003eb",
+        "text": "Keep the change isolated to the billing report component."
+      }
+    ],
+    "constraints": [
+      {
+        "id": "00000000-0000-4000-8000-0000000003ec",
+        "text": "Do not alter unrelated reporting flows."
+      }
+    ],
+    "decisions": [],
+    "dependencies": [],
+    "references": [],
+    "artifacts": [],
+    "openQuestions": []
+  },
+  "context": {
+    "taskKey": "sprout:eval-smoke-feature",
+    "taskSnapshotHash": {
+      "algorithm": "sha256",
+      "canonicalization": "rfc8785",
+      "digest": "sha256:b6ce6fa9eab7248d8beea89a00fc5400bcf92437751bf56f256c5fcd2a0375c4",
+      "valueType": "object",
+      "normalization": "contract_normalized",
+      "effectiveSchemaId": "sprout://contracts/task#sha256=5c38f52355d3708853dfe52beb62a4f136b641dd0b749da6ce0b3462c9aa0bdc"
+    },
+    "lineageId": "00000000-0000-4000-8000-0000000003ef",
+    "revision": 1,
+    "supersedesSnapshotHash": null,
+    "refreshReason": "initial",
+    "primaryTarget": null,
+    "mutationRepository": null,
+    "taskSourceGuard": null,
+    "collectionPolicy": {
+      "id": "core:minimal",
+      "version": "1.0.0",
+      "digest": {
+        "algorithm": "sha256",
+        "canonicalization": "rfc8785",
+        "digest": "sha256:fcdb282d12adcb1145e0111c6a94939d147fde6db25ad5353d12b4f40d026e31",
+        "valueType": "object",
+        "normalization": "contract_normalized",
+        "effectiveSchemaId": "sprout://contracts/context-collection-policy#sha256=098cdf48705b42fba542053d61de7c93824a45205b87ff4cf026d4346cc31a36"
+      }
+    },
+    "resolvers": [],
+    "sources": [],
+    "facts": [
+      {
+        "id": "00000000-0000-4000-8000-0000000003ed",
+        "statement": "The requested change is one additional UI capability in the billing report screen.",
+        "evidenceIds": [
+          "00000000-0000-4000-8000-0000000003e9"
+        ],
+        "repositoryScopes": []
+      }
+    ],
+    "contradictions": [],
+    "evidences": [
+      {
+        "id": "00000000-0000-4000-8000-0000000003e9",
+        "source": {
+          "kind": "human_principal",
+          "principal": {
+            "kind": "sprout_user",
+            "userId": "00000000-0000-4000-8000-000000000001"
+          }
+        },
+        "summary": "The request adds one new badge to an existing billing report screen.",
+        "observedAt": "2026-07-28T10:00:00.000Z"
+      }
+    ],
+    "projectProfiles": [],
+    "coverage": {
+      "complete": true,
+      "requiredSourceIds": [],
+      "missingSourceIds": [],
+      "optionalOmittedSourceIds": [],
+      "missingResolverIds": []
+    },
+    "collectedAt": "2026-07-28T10:00:00.000Z",
+    "snapshotHash": {
+      "algorithm": "sha256",
+      "canonicalization": "rfc8785",
+      "digest": "sha256:1c9b65700ee52d32d35d81f2d9dac6406d0eedd0be98107cee186d2b769a4778",
+      "valueType": "object",
+      "normalization": "contract_normalized",
+      "effectiveSchemaId": "sprout://contracts/prepared-task-context#sha256=62a0b63fd11f3c10ab57531fddd1f2d17ab969188aad07258fcdb703e49c1dca"
+    }
+  }
+}

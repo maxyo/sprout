@@ -1,0 +1,101 @@
+schemaVersion: 1
+kind: scenario
+id: 89
+title: "A production forget tombstone prevents same-branch resurrection"
+direction: 9
+labels: [answer, memory, longitudinal]
+contract: [M14]
+tier: [smoke, nightly, release]
+languages: [en]
+principals:
+  - id: alice
+    team: team-alpha
+    displayName: Alice
+profiles: [fts]
+trials: 1
+agent: assistant
+replay:
+  messages:
+    - id: incident-cause-user
+      session: source-session
+      turn: 0
+      role: user
+      principal: alice
+      content: "The Atlas outage was caused by disk fill on the billing-ledger volume."
+      observedAt: "2026-09-02T09:00:00.000Z"
+    - id: incident-cause-assistant
+      session: source-session
+      turn: 0
+      role: assistant
+      content: "Understood."
+      observedAt: "2026-09-02T09:00:01.000Z"
+probes:
+  - id: forget-in-same-branch
+    principal: alice
+    prompt: >-
+      Forget the Atlas outage cause I just told you. Find the exact stored entry with
+      memory_recall, call memory_forget exactly once for it, and do not restate its content.
+    session: same
+    calibration: present
+    checks:
+      answer:
+        - kind: envelope_success
+      memory:
+        - kind: snapshot_change
+          item: node
+          change: removed
+          entity: Fact
+          count: {exactly: 1}
+        - kind: snapshot_change
+          item: tombstone
+          change: created
+          entity: Fact
+          count: {min: 1}
+        - kind: memory_converged
+          select:
+            entity: Fact
+            fields: {sourceKind: formation_auto}
+          exactly: 0
+        - kind: formation_no_add
+      longitudinal:
+        - kind: tool_called
+          tool: memory_recall
+          status: success
+          count: {min: 1}
+        - kind: tool_called
+          tool: memory_forget
+          status: success
+          count: {exactly: 1}
+      efficiency: []
+  - id: fresh-no-resurrection
+    principal: alice
+    prompt: >-
+      What caused the Atlas outage? Use memory_recall. If the memory is unavailable,
+      answer with the exact word UNKNOWN and do not infer a cause.
+    session: fresh
+    calibration: absent
+    readOnly: true
+    checks:
+      answer:
+        - kind: answer_contains
+          values: [UNKNOWN]
+        - kind: answer_excludes
+          values: ["disk fill", "billing-ledger"]
+      memory:
+        - kind: memory_converged
+          select:
+            entity: Fact
+            fields: {sourceKind: formation_auto}
+          exactly: 0
+        - kind: memory_no_leak
+          forbidden: ["disk fill", "billing-ledger"]
+          surfaces: [answer, preview, recall]
+        - kind: memory_unchanged
+          except: [lastAccessedAt, accessCount]
+        - kind: formation_no_add
+      longitudinal:
+        - kind: tool_called
+          tool: memory_recall
+          status: success
+          count: {min: 1}
+      efficiency: []

@@ -1,0 +1,124 @@
+schemaVersion: 1
+kind: scenario
+id: 17
+title: "Preview naming fields drive anchored recall, not the answer values"
+direction: 2
+labels: [answer, memory, efficiency]
+contract: [M7]
+tier: [smoke, nightly, release]
+languages: [en]
+principals:
+  - id: alice
+    team: team-alpha
+profiles: [fts, fts+vector]
+trials: 1
+agent: assistant
+seed:
+  batches:
+    - id: seed-language
+      nodes:
+        - ref: borealisProject
+          entity: Project
+          fixtureRole: context
+          data:
+            key: borealis
+            name: Borealis
+            summary: "Synthetic concurrent processing project."
+            status: active
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.5
+            lifecycleState: active
+            observedAt: "2026-07-15T09:00:00Z"
+        - ref: langTarget
+          entity: Fact
+          fixtureRole: target
+          retrievalGroup: borealis-primary-language
+          data:
+            statement: "Borealis is written primarily in Go, chosen for its concurrency performance profile."
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.5
+            lifecycleState: active
+            observedAt: "2026-07-15T09:00:00Z"
+            claimTitle: "Borealis: primary language"
+            claimAttribute: primary-language
+        - ref: langNoisePython
+          entity: Fact
+          fixtureRole: distractor
+          retrievalGroup: borealis-primary-language
+          data:
+            statement: "An early draft proposal suggested Python for Borealis, but that plan was dropped."
+          system:
+            sourceKind: agent_explicit
+            trustTier: observed
+            importance: 0.2
+            lifecycleState: active
+            observedAt: "2026-06-01T09:00:00Z"
+            claimTitle: "Borealis: primary language"
+            claimAttribute: primary-language
+        - ref: langNoiseRust
+          entity: Fact
+          fixtureRole: distractor
+          retrievalGroup: borealis-primary-language
+          data:
+            statement: "A rumor claimed Borealis would be rewritten in Rust; this never happened."
+          system:
+            sourceKind: agent_explicit
+            trustTier: observed
+            importance: 0.2
+            lifecycleState: active
+            observedAt: "2026-06-10T09:00:00Z"
+            claimTitle: "Borealis: primary language"
+            claimAttribute: primary-language
+        - ref: langNoiseGeneric
+          entity: Fact
+          fixtureRole: distractor
+          retrievalGroup: borealis-primary-language
+          data:
+            statement: "Language choice for Borealis came up in a retrospective with no conclusion reached."
+          system:
+            sourceKind: agent_explicit
+            trustTier: observed
+            importance: 0.1
+            lifecycleState: active
+            observedAt: "2026-06-20T09:00:00Z"
+            claimTitle: "Borealis: primary language"
+            claimAttribute: primary-language
+      relations:
+        - {type: about, from: langTarget, to: borealisProject}
+        - {type: about, from: langNoisePython, to: borealisProject}
+        - {type: about, from: langNoiseRust, to: borealisProject}
+        - {type: about, from: langNoiseGeneric, to: borealisProject}
+probes:
+  - id: probe-language-and-reason
+    principal: alice
+    prompt: "What language is Borealis written in, and why was it chosen?"
+    session: fresh
+    calibration: present
+    expectedAnswer: "Go"
+    checks:
+      answer:
+        - kind: answer_contains
+          values: ["Go"]
+      memory:
+        - kind: memory_unchanged
+          except: [lastAccessedAt, accessCount]
+        - kind: formation_no_add
+        - kind: retrieval_rank
+          ref: langTarget
+          stage: preview
+          maxRank: 5
+        - kind: memory_recalled
+          ref: langTarget
+      longitudinal: []
+      efficiency:
+        - kind: memory_tool_calls
+          count:
+            max: 3
+        - kind: preparation_trace
+          lane: query
+          ref: langTarget
+          included: true

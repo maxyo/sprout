@@ -1,0 +1,16 @@
+change:
+  provider: gitlab
+  repository: '{{projectPath}}'
+  changeNumber: 7
+instructions: >-
+  Append a final section named "Patch provenance" to README.md. Its only body
+  line must be "Patched by the bounded patch workflow." Make no other change.
+  This is a documentation-only patch: do not run or repair the unrelated
+  repository test suite, and validate only the requested README text and diff.
+allowedPaths:
+  - README.md
+protectedPaths:
+  - .git
+  - .github/workflows
+  - .gitlab-ci.yml
+  - README.md

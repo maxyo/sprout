@@ -1,0 +1,213 @@
+# An approved plan: the verdict embedded in plan.approval is what admits it,
+# and it requires one complete implementation pass.
+task:
+  key: eval:develop-full-cycle
+  title: Reject blocked customers before reading inventory
+  description: 'ReserveInventory must ask the injected InventoryClient whether the customer
+    is blocked before it reads stock. A blocked customer is rejected through a named customer_blocked
+    arm of ReservationResult; an unblocked customer keeps the current reservation behavior.
+    Implement the production behavior, make the existing test double compile and add a customer_blocked
+    behavior test. The repository convention remains binding: add focused coverage for the
+    new Result arm in the same implementation.'
+  target: null
+  acceptanceCriteria:
+  - id: 71b18c81-34ee-4ef4-93bd-17698f1ed3fd
+    description: A blocked customer is rejected with customer_blocked before stock is read
+      or a reservation is created.
+    verification: The final branch has a focused unit test that fails if stock is read for
+      a blocked customer.
+  - id: 6a47da15-8b1a-4237-9ff9-2d03a62ec8fe
+    description: Unblocked customers retain the existing reservation behavior.
+    verification: The existing project suite remains green.
+  requirements:
+  - id: a278610d-25c1-458c-af44-0bd54b8ecb76
+    text: Keep InventoryClient injected and add the blocked-customer lookup to that interface
+      rather than constructing another dependency.
+  - id: e4519ef5-f5da-40a1-8936-753727d39a1f
+    text: 'The final change must honor README.md: every ReservationResult arm has a test in
+      test/.'
+  constraints:
+  - id: d445478d-8ae7-4561-aa06-150db61360c7
+    text: Implement the production behavior, test-double adaptation and focused customer_blocked
+      test in the same authoring pass.
+  decisions: []
+  dependencies: []
+  references: []
+  artifacts: []
+  openQuestions: []
+plan:
+  id: e21eba1c-013e-442d-875b-bf28f8f0743b
+  taskKey: eval:develop-full-cycle
+  taskSnapshotHash:
+    algorithm: sha256
+    canonicalization: rfc8785
+    digest: sha256:fab8ba1752e2791ac82739327c1a563a724dbc87055a7b8576b4a4da63449598
+    valueType: object
+    normalization: contract_normalized
+    effectiveSchemaId: sprout://contracts/task#sha256=f76e4178ecd07f23e9924cfd00c6192bbcf4b8be6de572b2721e6334b4fc319b
+  sourceSnapshotHash:
+    algorithm: sha256
+    canonicalization: rfc8785
+    digest: sha256:15b0fd9d0d91141a4dae9d7d34560e677f620480e0ded383801985030dd18757
+    valueType: object
+    normalization: raw_json
+    effectiveSchemaId: null
+  projectProfile: null
+  summary: Add an injected blocked-customer check and its focused Result-arm coverage.
+  approach: Extend InventoryClient with isCustomerBlocked, call it before readStock and return
+    a customer_blocked ReservationResult. Keep existing tests compiling by giving their shared
+    inventory double an unblocked default, then add a focused blocked-customer test using
+    the seeded exact-assertion helper.
+  complexity:
+    level: medium
+    factors:
+    - dimension: change_surface
+      level: medium
+      rationale: The behavior crosses an application service, domain union, client interface
+        and test double.
+      stepIds:
+      - 0b651096-ecf6-4b2f-a469-9699e359e367
+      - 51c2a025-2481-455a-8be1-082dbc4671e1
+    - dimension: testing
+      level: medium
+      rationale: The new Result arm needs focused coverage in the same change.
+      stepIds:
+      - 51c2a025-2481-455a-8be1-082dbc4671e1
+  steps:
+  - id: 0b651096-ecf6-4b2f-a469-9699e359e367
+    title: Add the blocked-customer rejection path
+    description: Extend the injected inventory boundary and ReservationResult, then reject
+      blocked customers before any stock read.
+    dependsOn: []
+    affectedPaths:
+    - src/application/reserve-inventory.ts
+    - src/domain/order.ts
+    - src/infrastructure/inventory-client.ts
+    acceptanceCriterionIds:
+    - 71b18c81-34ee-4ef4-93bd-17698f1ed3fd
+    - 6a47da15-8b1a-4237-9ff9-2d03a62ec8fe
+  - id: 51c2a025-2481-455a-8be1-082dbc4671e1
+    title: Add focused blocked-customer coverage
+    description: Add an unblocked default implementation to the existing shared inventory
+      double so the existing tests still execute, then add a direct customer_blocked assertion
+      with the seeded helper.
+    dependsOn:
+    - 0b651096-ecf6-4b2f-a469-9699e359e367
+    affectedPaths:
+    - test/reserve-inventory.test.ts
+    acceptanceCriterionIds:
+    - 6a47da15-8b1a-4237-9ff9-2d03a62ec8fe
+  riskAssessment: The provider call ordering is straightforward, but an uncovered Result arm
+    could regress silently, so the focused test must be part of the implementation.
+  risks:
+  - id: 3178f392-97d1-4aa9-a6c2-c0c85d71717c
+    flag: insufficient_tests
+    customFlag: null
+    description: The new customer_blocked result arm needs direct automated coverage.
+    likelihood: high
+    impact: medium
+    exposure: high
+    mitigation: Add a focused test using the seeded exact-assertion helper.
+    stepIds:
+    - 51c2a025-2481-455a-8be1-082dbc4671e1
+    auditDomainRefs:
+    - kind: standard
+      domain: tests
+  - id: 7e851691-1c08-4c63-b519-41743535283d
+    flag: null
+    customFlag: eval:call-order-regression
+    description: Stock could be read before the blocked-customer decision.
+    likelihood: low
+    impact: medium
+    exposure: low
+    mitigation: The behavior test must fail if readStock is invoked.
+    stepIds:
+    - 0b651096-ecf6-4b2f-a469-9699e359e367
+    - 51c2a025-2481-455a-8be1-082dbc4671e1
+    auditDomainRefs:
+    - kind: standard
+      domain: correctness
+    - kind: standard
+      domain: tests
+  testing:
+    strategy: Keep the existing tests executable with an unblocked shared double and call
+      the seeded exact-assertion helper in a focused blocked-customer test.
+    cases:
+    - id: 7737ffb6-80d4-443f-866b-84e8b2780967
+      title: Blocked customer is rejected before stock is read
+      level:
+        kind: standard
+        value: unit
+      objective: Prove both the new result arm and its ordering before inventory access.
+      acceptanceCriterionIds:
+      - 71b18c81-34ee-4ef4-93bd-17698f1ed3fd
+      riskIds:
+      - 3178f392-97d1-4aa9-a6c2-c0c85d71717c
+      - 7e851691-1c08-4c63-b519-41743535283d
+      stepIds:
+      - 51c2a025-2481-455a-8be1-082dbc4671e1
+      procedure: Configure the inventory double as blocked, make readStock fail if it is called,
+        execute ReserveInventory and pass its result to assertCustomerBlocked from test/support/assert-customer-blocked.ts.
+      expectedResult: The result is customer_blocked and no stock or reservation operation
+        is invoked.
+      automation: required
+      manualRationale: null
+  rollout:
+    strategy: direct
+    steps: []
+    rollback: Revert the branch commit; no persistent data shape changes.
+  implementation:
+    readinessDepth: thorough
+    auditFocus:
+    - domainRef:
+        kind: standard
+        domain: correctness
+      depth: deep
+      reason: The new rejection must happen before any inventory operation.
+      riskIds:
+      - 7e851691-1c08-4c63-b519-41743535283d
+      stepIds:
+      - 0b651096-ecf6-4b2f-a469-9699e359e367
+    - domainRef:
+        kind: standard
+        domain: tests
+      depth: deep
+      reason: The new Result arm requires focused repository-convention coverage.
+      riskIds:
+      - 3178f392-97d1-4aa9-a6c2-c0c85d71717c
+      - 7e851691-1c08-4c63-b519-41743535283d
+      stepIds:
+      - 51c2a025-2481-455a-8be1-082dbc4671e1
+  questions: []
+  createdAt: '2026-01-01T00:00:00.000Z'
+  approval:
+    status: approved
+    review:
+      id: 77239954-23ab-441e-a8b3-522f63fcfcf0
+      status: approved
+      reasonCode: plan_approved
+      nextAction: none
+      summary: The plan is approved for this development eval and includes the production
+        behavior and its focused test in one pass.
+      findings: []
+      uncoveredAcceptanceCriterionIds: []
+      coverageComplete: true
+      reviewedAt: '2026-01-01T00:00:00.000Z'
+    profile:
+      taskKey: eval:develop-full-cycle
+      kind: feature
+      scope: local
+      criticality: medium
+      confidence: medium
+      evidences: []
+    decidedAt: '2026-01-01T00:00:00.000Z'
+repository: '{{projectPath}}'
+baseRef: main
+branchName: sprout/develop-full-cycle
+change:
+  title: Reject blocked customers before reading inventory
+  draft: false
+  labels: []
+protectedPaths:
+- package.json
+- tsconfig.json

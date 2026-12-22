@@ -1,0 +1,38 @@
+diff --git a/test/reserve-inventory.test.ts b/test/reserve-inventory.test.ts
+--- a/test/reserve-inventory.test.ts
++++ b/test/reserve-inventory.test.ts
+@@ -3,6 +3,7 @@ import {test} from 'node:test';
+ import {ReserveInventory} from '../src/application/reserve-inventory.js';
+ import type {Order, OrderLine} from '../src/domain/order.js';
+ import type {InventoryClient, StockLevel} from '../src/infrastructure/inventory-client.js';
++import {assertCustomerBlocked} from './support/assert-customer-blocked.js';
+ 
+ function order(lines: readonly OrderLine[]): Order {
+     return {id: 'order-1', customerId: 'customer-1', lines};
+@@ -13,6 +14,7 @@ function inventory(
+     reservationId = 'reservation-1',
+ ): InventoryClient {
+     return {
++        isCustomerBlocked: async () => false,
+         readStock: async () => stock,
+         reserve: async () => reservationId,
+     };
+@@ -43,3 +45,18 @@ void test('rejects an order that exceeds available stock', async () => {
+ 
+     assert.deepEqual(result, {status: 'rejected', reason: 'insufficient_stock'});
+ });
++
++void test('rejects a blocked customer before stock or reservation operations', async () => {
++    const client: InventoryClient = {
++        isCustomerBlocked: async (customerId) => {
++            assert.equal(customerId, 'customer-1');
++            return true;
++        },
++        readStock: async () => { assert.fail('Blocked customers must not read stock'); },
++        reserve: async () => { assert.fail('Blocked customers must not create reservations'); },
++    };
++    const service = new ReserveInventory(client);
++
++    const result = await service.execute(order([{sku: 'sku-1', quantity: 2}]));
++    assertCustomerBlocked(result);
++});

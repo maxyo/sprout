@@ -1,0 +1,8 @@
+{
+  "kind": "bug",
+  "scope": "component",
+  "criticality": "low",
+  "confidence": "medium",
+  "evidenceIndices": [],
+  "rationale": "The task restores observable rejection diagnostics in one application component; no prepared evidence is supplied on the minimal path."
+}

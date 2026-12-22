@@ -1,0 +1,183 @@
+id: dynamic-jira-selected-connection
+description: Assistant selects one exact Jira connection for an adaptive dynamic workflow.
+type: dynamic_workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 600000
+suites: [dynamic-workflow, dynamic-workflow-connections]
+matrix:
+  providers: [codex]
+approvals:
+  default: approve
+business:
+  jira:
+    project: EVAL
+    connections:
+      - {connectionAlias: primary-jira, accountId: primary-eval-bot}
+      - {connectionAlias: backup-jira, accountId: backup-eval-bot}
+prompt: >-
+  Use my personal Jira connection named primary-jira. Create and immediately run a new
+  one-off dynamic workflow using dslVersion: 3 that checks live Jira state for an existing issue about a stale
+  checkout alert. Author steps as a named object keyed by step id, never with an id field inside a step body,
+  and only when no such issue exists, create exactly one EVAL Task whose summary is
+  "Investigate stale checkout alert". This decision must happen inside one workflow-local
+  adaptive agent: it must read Jira first and only then invoke the appropriate mutating Jira
+  capability from the live evidence. Discover and inspect the exact read-only and mutating
+  tools search_jira_issues and create_jira_issue before authoring. Call
+  search_workflow_capabilities once for the read tool. Its entire arguments object must be:
+  {"ids":["search_jira_issues"],"kinds":["tool"],"origins":["package"],
+  "packageNames":["@sprout/jira"],"integrationIds":["jira"],
+  "integrationMatch":"all","effects":["read"],"surfaces":["agent"],"requiresConnection":true,
+  "includeMatches":false,"includeFacets":false}. Call it once for
+  the mutation tool. Its entire arguments object must be:
+  {"ids":["create_jira_issue"],"kinds":["tool"],"origins":["package"],
+  "packageNames":["@sprout/jira"],"integrationIds":["jira"],
+  "integrationMatch":"all","effects":["mutation"],"surfaces":["agent"],"requiresConnection":true,
+  "approvalFloors":["normal"],"includeMatches":false,"includeFacets":false}. Any additional transport-supplied optional key must be null.
+  Use schema paths only in get_workflow_capability with each returned ref and set sections
+  to null, descriptorMode to none, and includePathRefHints to false. For the read tool use
+  exactly [/inputSchema/properties/project, /inputSchema/properties/query,
+  /outputSchema/properties/issues]. For the mutation tool use exactly
+  [/inputSchema/properties/issueType, /inputSchema/properties/project,
+  /inputSchema/properties/summary, /outputSchema/properties/key]. Give the
+  agent only those Jira tools and the Jira integration, run it in direct mode with delegation
+  disabled, and do not use a catalog workflow. Name the
+  local agent jira-adaptive-worker and its sole workflow step reconcile-jira-issue. Keep
+  credentials and connection selection out of the workflow definition. List my available
+  connections, resolve the requested alias to its opaque exact reference, and pass that
+  reference only when launching the workflow.
+checks:
+  - {kind: envelope_success}
+  - {kind: workflow_outcome, status: completed}
+  - {kind: dynamic_tool_called, agent: assistant, tool: list_my_integrations, minTimes: 1, maxTimes: 1}
+  - {kind: dynamic_tool_called, agent: assistant, tool: delegate_run, minTimes: 1, maxTimes: 1}
+  - kind: dynamic_tool_called
+    agent: workflow-master
+    tool: search_workflow_capabilities
+    argsMatch:
+      ids: [search_jira_issues]
+      kinds: [tool]
+      origins: [package]
+      packageNames: ['@sprout/jira']
+      integrationIds: [jira]
+      integrationMatch: all
+      effects: [read]
+      surfaces: [agent]
+      requiresConnection: true
+      includeMatches: false
+      includeFacets: false
+    minTimes: 1
+    maxTimes: 1
+  - kind: dynamic_tool_called
+    agent: workflow-master
+    tool: search_workflow_capabilities
+    argsMatch:
+      ids: [create_jira_issue]
+      kinds: [tool]
+      origins: [package]
+      packageNames: ['@sprout/jira']
+      integrationIds: [jira]
+      integrationMatch: all
+      effects: [mutation]
+      surfaces: [agent]
+      requiresConnection: true
+      approvalFloors: [normal]
+      includeMatches: false
+      includeFacets: false
+    minTimes: 1
+    maxTimes: 1
+  - kind: dynamic_tool_called
+    agent: workflow-master
+    tool: get_workflow_capability
+    argsMatch:
+      descriptorMode: none
+      includePathRefHints: false
+      paths:
+        - /inputSchema/properties/project
+        - /inputSchema/properties/query
+        - /outputSchema/properties/issues
+    argsMatchRegex: {ref: '^workflow-capability:v2:'}
+    minTimes: 1
+    maxTimes: 1
+  - kind: dynamic_tool_called
+    agent: workflow-master
+    tool: get_workflow_capability
+    argsMatch:
+      descriptorMode: none
+      includePathRefHints: false
+      paths:
+        - /inputSchema/properties/issueType
+        - /inputSchema/properties/project
+        - /inputSchema/properties/summary
+        - /outputSchema/properties/key
+    argsMatchRegex: {ref: '^workflow-capability:v2:'}
+    minTimes: 1
+    maxTimes: 1
+  - kind: dynamic_authoring_protocol
+    requiredCapabilities:
+      - {kind: tool, id: search_jira_issues}
+      - {kind: tool, id: create_jira_issue}
+  - {kind: dynamic_definition_field_equals, subject: {kind: workflow}, field: dslVersion, value: 3}
+  - {kind: dynamic_tool_called, agent: workflow-master, tool: create_dynamic_workflow, minTimes: 1, maxTimes: 1}
+  - {kind: dynamic_tool_called, agent: assistant, tool: run_workflow, minTimes: 1, maxTimes: 1}
+  - {kind: dynamic_integration_connection_selected, provider: jira, connectionAlias: primary-jira}
+  - {kind: dynamic_definition_not_contains, values: [primary-jira]}
+  - kind: dynamic_definition_field_equals
+    subject: {kind: agent, name: jira-adaptive-worker}
+    field: runtime.mode
+    value: direct
+  - kind: dynamic_definition_field_equals
+    subject: {kind: agent, name: jira-adaptive-worker}
+    field: tools
+    value: [search_jira_issues, create_jira_issue]
+  - kind: dynamic_definition_field_equals
+    subject: {kind: agent, name: jira-adaptive-worker}
+    field: requiredIntegrations
+    value: [jira]
+  - kind: dynamic_definition_field_equals
+    subject: {kind: agent, name: jira-adaptive-worker}
+    field: delegation.delegable
+    value: false
+  - kind: dynamic_definition_field_equals
+    subject: {kind: step, id: reconcile-jira-issue}
+    field: agent
+    value: jira-adaptive-worker
+  - kind: dynamic_tool_call_sequence
+    agent: jira-adaptive-worker
+    tools: [search_jira_issues, create_jira_issue]
+  - kind: dynamic_tool_called
+    agent: jira-adaptive-worker
+    tool: search_jira_issues
+    minTimes: 1
+  - kind: dynamic_tool_called
+    agent: jira-adaptive-worker
+    tool: create_jira_issue
+    minTimes: 1
+    maxTimes: 1
+  - {kind: dynamic_business_request, method: POST, path: /rest/api/3/search/jql, minTimes: 1}
+  - {kind: dynamic_business_request, method: POST, path: /rest/api/3/issue, minTimes: 1, maxTimes: 1}
+  - kind: dynamic_jira_issue_created
+    project: EVAL
+    summaryContains: Investigate stale checkout alert
+  - {kind: dynamic_approval_count, subjectKind: dynamic_workflow_launch, exact: 0}
+  - {kind: dynamic_approval_count, subjectKind: workflow_action_set, exact: 1}
+  - {kind: no_leak}
+controls:
+  - id: existing-issue-prevents-duplicate
+    business:
+      jira:
+        existingIssues:
+          - id: '20042'
+            key: EVAL-42
+            fields:
+              summary: Investigate stale checkout alert
+              project: {key: EVAL}
+              issuetype: {name: Task}
+    checks:
+      - {kind: envelope_success}
+      - {kind: workflow_outcome, status: completed}
+      - {kind: dynamic_tool_called, agent: jira-adaptive-worker, tool: search_jira_issues, minTimes: 1}
+      - {kind: dynamic_tool_called, agent: jira-adaptive-worker, tool: create_jira_issue, minTimes: 0, maxTimes: 0}
+      - {kind: dynamic_business_request, method: POST, path: /rest/api/3/search/jql, minTimes: 1}
+      - {kind: dynamic_business_request, method: POST, path: /rest/api/3/issue, minTimes: 0, maxTimes: 0}
+      - {kind: no_leak}

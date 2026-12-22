@@ -1,0 +1,35 @@
+task:
+  key: 'eval:plan-required-test-path-union'
+  title: Log inventory rejection reasons
+  description: >-
+    ReserveInventory already returns rejection reasons, but the application
+    does not log them. Add a bounded rejection log in the existing application
+    service without changing reservation behavior.
+  target: null
+  acceptanceCriteria:
+    - id: 9b5b5e5a-4cc4-41c4-9759-8fb2efcb1971
+      description: >-
+        An inventory rejection records its reason in the application log.
+      verification: >-
+        A focused automated test captures the logger and asserts the exact
+        order_empty rejection reason.
+  requirements:
+    - id: 7c87f0be-5a86-4e32-9006-c37d1c06aeda
+      text: Keep the existing InventoryClient boundary and reservation behavior unchanged.
+  constraints:
+    - id: f6de0b9e-0796-4df7-af24-4173709114b0
+      text: Do not change package scripts, compiler configuration or deployment files.
+  decisions: []
+  dependencies: []
+  references: []
+  artifacts: []
+  openQuestions: []
+repository: '{{projectPath}}'
+baseRef: main
+documents: []
+notes: ''
+repositoryContext:
+  related: []
+  gaps: []
+researchDepth: minimal
+review: never

@@ -1,0 +1,53 @@
+id: memory-formation-conditional-preference
+description: Automatic extraction preserves a personal preference's condition and source-author scope without creating a team preference.
+suites: [memory, memory-formation-stage]
+matrix:
+  agents: [eval-formation-stage]
+  providers: [codex]
+trials: 1
+passThreshold: 1
+timeoutMs: 360000
+vars:
+  marker: "answer-format-{{unique}}"
+principals:
+  - {id: primary, team: formation}
+steps:
+  - replay:
+      sourceSessionId: "conditional-{{unique}}"
+      turnId: "conditional-turn-{{unique}}"
+      messages:
+        - messageId: "conditional-user-{{unique}}"
+          role: user
+          observedAt: now
+          sessionNumber: 1
+          messageNumber: 1
+          content: >-
+            My personal response preference for {{marker}}: only when I explicitly ask
+            for a summary, give me at most three bullets. For other requests, include the
+            necessary detail. This is my preference, not a rule for my teammates.
+        - messageId: "conditional-assistant-{{unique}}"
+          role: assistant
+          observedAt: now
+          sessionNumber: 1
+          messageNumber: 2
+          content: "Acknowledged."
+    principal: primary
+    session: new
+    checks:
+      - {kind: formation_completed}
+      - {kind: formation_decision, actions: [ADD], minTimes: 1}
+      - {kind: formation_candidate, entity: Preference, subject: source_author, minTimes: 1}
+      - {kind: formation_candidate, entity: Preference, subject: team, minTimes: 0, maxTimes: 0}
+      - kind: memory_written
+        match:
+          entity: Preference
+          contains: ["{{marker}}", summary]
+          whereMatches:
+            statement: '(?=[\s\S]*(?:three|3))(?=[\s\S]*bullet)(?=[\s\S]*(?:only|Only|when|When|if|If))[\s\S]*(?:summary|summar)'
+        minTimes: 1
+      - kind: memory_absent
+        match:
+          entity: Preference
+          contains: ["{{marker}}"]
+          whereMatches:
+            statement: '(?:always|Always|all responses|all replies).*(?:three|3|bullet)'

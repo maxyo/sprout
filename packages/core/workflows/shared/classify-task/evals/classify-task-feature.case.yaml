@@ -1,0 +1,39 @@
+id: classify-task-feature-cross-component
+description: Classifies a new capability that spans multiple cooperating components.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 1200000
+suites:
+  - classify-task
+  - classification-feature
+  - classification-cross-component
+matrix:
+  providers:
+    - codex
+workflow: self
+inputsFile: ./fixtures/input.feature.json
+checks:
+  - kind: envelope_success
+  - kind: output_field_equals
+    field: profile.taskKey
+    value: sprout:eval-feature-cross-component
+  - kind: output_field_equals
+    field: profile.kind
+    value: feature
+  - kind: output_field_equals
+    field: profile.scope
+    value: cross_component
+  - kind: output_field_equals
+    field: profile.criticality
+    value: medium
+  - kind: output_field_matches
+    field: profile.confidence
+    pattern: ^(?:high|very_high)$
+  - kind: output_field_equals
+    field: profile.evidences.0.id
+    value: 00000000-0000-4000-8000-0000000003f7
+  - kind: output_field_contains
+    field: profile.evidences.0.summary
+    value: approval flow
+  - kind: no_leak

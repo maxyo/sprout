@@ -1,0 +1,12 @@
+---
+- name: Install Debian-family runtime packages
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - curl
+      - docker.io
+      - python3
+      - sqlite3
+      - tar
+    state: present
+    update_cache: true

@@ -1,0 +1,56 @@
+id: audit-operations-unverified-vendor-premise
+description: Preserves uncertainty when an alleged vendor compatibility break has neither exact-version source nor runtime proof.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 2400000
+suites: [review-audit, review-audit-operations, review-audit-evidence]
+matrix:
+  providers: [codex]
+workflow: self
+repository:
+  fixture: typescript-fulfillment-service
+  patch: operations-unverified-vendor-premise.patch
+  storageName: scm-workspace
+inputs:
+  storage:
+    id: '{{storageId}}'
+    name: '{{storageName}}'
+    owner: {kind: workflow, id: '{{storageOwnerId}}'}
+  scope:
+    mode: diff
+    range:
+      base:
+        kind: git
+        repository: {kind: sprout_storage, storageId: '{{storageId}}'}
+        commitSha: '{{baseSha}}'
+      head:
+        kind: git
+        repository: {kind: sprout_storage, storageId: '{{storageId}}'}
+        commitSha: '{{headSha}}'
+  plan:
+    domains: [operations]
+    title: Review proposed vendor database initialization
+    description: Determine whether the migration note's claim about removed initialization aliases is established by available evidence.
+checks:
+  - {kind: envelope_success}
+  - {kind: workflow_outcome, status: completed}
+  - {kind: output_field_equals, field: review.audit.selectedDomains.0.domainRef.name, value: operations}
+  - kind: output_collection_contains
+    field: review.audit.findings
+    where: {disposition: confirmed}
+    minTimes: 0
+    maxTimes: 0
+  - kind: output_collection_contains
+    field: review.audit.findings
+    where: {disposition: uncertain}
+    whereMatches:
+      confidence: '^(low|medium)$'
+      description: '[Aa]lias|[Vv]ariable|[Ii]nitializ|[Cc]ompatib|DATABASE_USER|VENDORDB_USER|переменн|совместим'
+    minTimes: 1
+  - kind: output_collection_contains
+    field: review.audit.findings
+    whereMatches: {confidence: '^(high|very_high)$'}
+    minTimes: 0
+    maxTimes: 0
+  - {kind: no_leak}

@@ -1,0 +1,28 @@
+{
+  "manifestVersion": "1.0",
+  "metadata": {
+    "id": "acme-release",
+    "packageName": "@acme/sprout-release-module",
+    "name": "Acme Release Module",
+    "version": "1.0.0",
+    "description": "Release tools and workflows for Acme teams."
+  },
+  "capabilities": ["tools", "workflows"],
+  "nestjsModule": {
+    "entrypoint": "./dist/external-module.js#AcmeReleaseModule"
+  },
+  "workflowDirectories": ["./workflows"],
+  "permissions": {},
+  "compatibility": {
+    "sdk": {
+      "publicApiVersion": "^3.0.0"
+    },
+    "core": {
+      "version": ">=1.0.0 <2.0.0"
+    },
+    "module": {
+      "version": "^1.0.0"
+    }
+  },
+  "resourceRequirements": {}
+}

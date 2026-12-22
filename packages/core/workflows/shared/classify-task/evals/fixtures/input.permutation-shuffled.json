@@ -1,0 +1,83 @@
+{
+  "task": {
+    "key": "sprout:eval-permutation-feature",
+    "title": "Add an acknowledgement badge to one notification details panel",
+    "description": "Add one acknowledgement badge on one existing details panel inside the notifications UI.",
+    "target": null,
+    "acceptanceCriteria": [
+      {
+        "id": "be841bd4-9831-43e6-8d73-293e7e7adc21",
+        "description": "The details panel shows the acknowledgement badge.",
+        "verification": "Open the details panel and verify the badge is visible."
+      },
+      {
+        "id": "0e16a5c6-2644-4161-8390-cf71584678b8",
+        "description": "The badge updates when acknowledgement status changes.",
+        "verification": "Toggle acknowledgement state and verify the badge updates."
+      }
+    ],
+    "requirements": [
+      {
+        "id": "46c2bd8b-d4d3-48bc-8efc-f7316984b021",
+        "text": "Reuse the current acknowledgement state source."
+      },
+      {
+        "id": "e4c47b50-8f7f-4df8-8b7a-90c610dcb68a",
+        "text": "Keep the work inside the notifications UI component."
+      }
+    ],
+    "constraints": [
+      {
+        "id": "89a75a4b-15f3-4b28-8b01-4af7c83acc3b",
+        "text": "Do not redesign the details panel layout."
+      },
+      {
+        "id": "77c704fe-49a2-4050-84cb-4fdec78179c3",
+        "text": "Do not change acknowledgement semantics."
+      }
+    ],
+    "decisions": [],
+    "dependencies": [],
+    "references": [],
+    "artifacts": [],
+    "openQuestions": []
+  },
+  "context": {
+    "coverage": {
+      "complete": true,
+      "missingRequiredSourceCount": 0,
+      "optionalOmittedSourceCount": 0,
+      "missingRequiredResolverCount": 0
+    },
+    "facts": [
+      {
+        "statement": "The task is a bounded UI capability addition inside one existing panel.",
+        "evidenceIndices": [
+          0
+        ]
+      }
+    ],
+    "contradictions": [],
+    "evidenceCatalog": [
+      {
+        "evidenceIndex": 0,
+        "sourceKind": "human_principal",
+        "summary": "The request adds one acknowledgement badge to one existing notification details panel."
+      }
+    ]
+  },
+  "evidences": [
+    {
+      "id": "00000000-0000-4000-8000-000000000432",
+      "source": {
+        "kind": "human_principal",
+        "principal": {
+          "kind": "sprout_user",
+          "userId": "00000000-0000-4000-8000-000000000001"
+        }
+      },
+      "summary": "The request adds one acknowledgement badge to one existing notification details panel.",
+      "observedAt": "2026-07-28T10:00:00.000Z"
+    }
+  ]
+}

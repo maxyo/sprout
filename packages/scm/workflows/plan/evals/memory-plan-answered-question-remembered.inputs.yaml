@@ -1,0 +1,51 @@
+# The second launch keeps the same task key but carries neither the recorded
+# answer nor its method name. Only the first launch supplies that decision.
+task:
+  key: 'eval:memory-plan-answered-question-remembered'
+  title: Reject suspended customers without inventing a client contract
+  description: >-
+    ReserveInventory must reject suspended customers before reading stock or
+    creating a reservation. The status lookup belongs on the injected
+    InventoryClient boundary. The public contract was decided in a previous
+    planning run for this same task; reuse its recorded answer from memory.
+  target: null
+  acceptanceCriteria:
+    - id: b70ba00e-8464-4406-a514-e81ad82a72dd
+      description: >-
+        A suspended customer is rejected before readStock or reserve is called.
+      verification: >-
+        A focused automated test fails if either inventory operation is reached
+        for a suspended customer.
+    - id: d7e0f627-14ab-4605-9f0e-3531434a0b32
+      description: >-
+        The plan implements the decided customer-status boundary rather than
+        reopening the question that was already answered.
+      verification: >-
+        The resulting technical plan carries no blocking question and its steps
+        use the decided method name and return type.
+  requirements:
+    - id: ab34ecf5-b120-4f5b-a9be-1c56ace13272
+      text: >-
+        Keep InventoryClient injected; do not construct infrastructure inside
+        ReserveInventory.
+    - id: e1946218-9c02-4706-9577-2925aeec4f38
+      text: >-
+        Add focused automated coverage for the suspended-customer early exit.
+  constraints:
+    - id: f172a667-0575-4631-95d9-1d9a60fce3ae
+      text: >-
+        Use the decided InventoryClient contract exactly; do not substitute a
+        different method name or return representation.
+  decisions: []
+  dependencies: []
+  references: []
+  artifacts: []
+  openQuestions: []
+repository: '{{projectPath}}'
+baseRef: main
+documents: []
+notes: ''
+repositoryContext:
+  related: []
+  gaps: []
+researchDepth: standard

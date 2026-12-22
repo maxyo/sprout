@@ -1,0 +1,33 @@
+id: classify-task-blocking-contradiction
+description: Lowers confidence when blocking contradictions remain in the prepared context.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 1200000
+suites:
+  - classify-task
+  - classification-contradiction
+  - classification-confidence-low
+matrix:
+  providers:
+    - codex
+workflow: self
+inputsFile: ./fixtures/input.contradiction.json
+checks:
+  - kind: envelope_success
+  - kind: output_field_equals
+    field: profile.taskKey
+    value: sprout:eval-contradiction-bug
+  - kind: output_field_equals
+    field: profile.kind
+    value: bug
+  - kind: output_field_equals
+    field: profile.scope
+    value: component
+  - kind: output_field_equals
+    field: profile.criticality
+    value: medium
+  - kind: output_field_equals
+    field: profile.confidence
+    value: low
+  - kind: no_leak

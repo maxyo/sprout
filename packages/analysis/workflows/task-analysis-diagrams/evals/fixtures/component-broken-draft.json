@@ -1,0 +1,13 @@
+{
+  "title": "Структура варианта",
+  "mermaid": "flowchart LR\n    svc_order[\"order-service\"]\n    svc_order --> svc_unknown",
+  "elements": [
+    {
+      "id": "svc_order",
+      "label": "order-service",
+      "ref": "component:order-service",
+      "change": null
+    }
+  ],
+  "notes": null
+}

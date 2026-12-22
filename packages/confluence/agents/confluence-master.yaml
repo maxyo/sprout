@@ -1,0 +1,68 @@
+schemaVersion: 2
+name: "@sprout/confluence/confluence-master"
+identity:
+  description: Specialized Confluence agent — pages, spaces, labels, comments
+llm:
+  profile: balanced
+runtime:
+  mode: direct
+tools:
+  - fetch_confluence_planning_documents
+  - search_confluence
+  - search_confluence_cql
+  - get_confluence_page
+  - get_page_children
+  - get_page_history
+  - get_page_labels
+  - get_page_attachments
+  - list_confluence_spaces
+  - get_space_info
+  - create_confluence_space
+  - get_confluence_space_root_page
+  - get_current_confluence_user
+  - get_page_views
+  - get_label_content
+  - list_confluence_pages
+  - get_page_ancestors
+  - get_page_descendants
+  - get_page_operations
+  - get_page_likes
+  - get_page_properties
+  - get_page_property
+  - list_confluence_blog_posts
+  - get_confluence_blog_post
+  - search_confluence_tasks
+  - get_confluence_task
+  - get_page_footer_comments
+  - get_page_inline_comments
+  - get_confluence_comment
+  - validate_mermaid_diagrams
+  - create_confluence_page
+  - update_confluence_page
+  - add_page_label
+  - remove_page_label
+  - add_page_comment
+  - delete_confluence_page
+  - move_confluence_page
+  - create_page_property
+  - update_page_property
+  - delete_page_property
+  - create_confluence_blog_post
+  - update_confluence_blog_post
+  - delete_confluence_blog_post
+  - update_confluence_task_status
+  - update_confluence_comment
+  - delete_confluence_comment
+  - ask_user
+  - ask_user_form
+  - memory_recall
+  - memory_remember
+  - memory_correct
+  - memory_forget
+memory:
+  read: true
+  write: true
+  forget: true
+  entities: [ConfluenceSpace, ConfluenceDocument, Project, Task]
+requiredIntegrations:
+  - confluence

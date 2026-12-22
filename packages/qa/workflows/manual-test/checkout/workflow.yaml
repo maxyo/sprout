@@ -1,0 +1,54 @@
+dslVersion: 3
+name: manual-test-checkout
+entrypoint: false
+description: Checks out the code that serves the system under test into the QA workspace.
+goal: Give the tester a read-only copy of the code behind the endpoints it exercises.
+integrations:
+  source: gitlab
+inputSchema:
+  type: object
+  additionalProperties: false
+  required: [ code, workspace ]
+  properties:
+    code:
+      type: object
+      additionalProperties: false
+      required: [ repository, baseRef, branchName ]
+      properties:
+        repository:
+          type: string
+          maxLength: 1024
+        baseRef:
+          anyOf:
+            - type: string
+              maxLength: 512
+            - type: 'null'
+        branchName:
+          type: string
+          maxLength: 512
+    workspace:
+      $ref: sprout://contracts/qa-workspace
+outputSchema: sprout://contracts/qa-checkout-result
+runtimePolicy:
+  limits:
+    parallelSteps: 1
+steps:
+  observe:
+    tool: observe_development_target
+    with:
+      repository: ${inputs.code.repository}
+      baseRef: ${inputs.code.baseRef}
+      branchName: ${inputs.code.branchName}
+  checkout:
+    tool: storage_checkout
+    with:
+      storage: ${inputs.workspace.storage}
+      path: .
+      source: ${steps.observe.output.checkoutSpec}
+  result:
+    value:
+      checkedOut: true
+      repository: ${steps.checkout.output.repository.path}
+      headSha: ${steps.checkout.output.head.sha}
+    outputSchema: sprout://contracts/qa-checkout-result
+returns: ${steps.result.output}

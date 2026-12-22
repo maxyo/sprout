@@ -1,0 +1,11 @@
+{
+  "description": "Уведомлять покупателя в Telegram при каждой смене статуса заказа. Сейчас покупатель узнаёт о статусе только из личного кабинета, поддержка получает много обращений «где мой заказ».",
+  "sources": [
+    {"kind": "confluence", "url": "https://confluence.eval.invalid/pages/2001"},
+    {"kind": "jira", "issueKey": "SHOP-101"}
+  ],
+  "space": "EVAL",
+  "parentPageId": null,
+  "handoff": "none",
+  "jiraProjectKey": null
+}

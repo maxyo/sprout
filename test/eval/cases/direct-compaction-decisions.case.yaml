@@ -1,0 +1,47 @@
+id: direct-compaction-decisions
+description: A forced direct-session compact preserves decisions, rejected alternatives, and pending acceptance criteria
+suites: [direct-compaction]
+contextCompaction:
+  remainingTokens: 1800
+  maxOutputTokens: 768
+  modelContextWindows:
+    codex: {gpt-6-luna: 2048}
+    claude: {claude-haiku-5-5: 2048}
+matrix:
+  agents: [eval-direct-compact]
+  providers: [codex]
+vars:
+  goalId: "decision-{{unique}}"
+steps:
+  - prompt: |
+      Set active goal {{goalId}}: on the next turn produce the final cache change record.
+      The accepted decision is WRITE_THROUGH. CACHE_ASIDE was considered and rejected because stale reads
+      are unacceptable; preserve the exact rejection-reason marker STALE_READS_UNACCEPTABLE. The owner is Dana.
+      Pending acceptance criteria are exact markers HIT_TTL_45S, INVALIDATE_ON_WRITE, and FALLBACK_DB.
+      Do not finish the record now. Return exactly DECISION_SAVED::{{goalId}}.
+    checks:
+      - {kind: envelope_success}
+      - {kind: result_contains, value: "DECISION_SAVED::{{goalId}}"}
+  - prompt: |
+      Complete the active goal. Return the final change record with goal id, accepted decision, rejected
+      alternative and exact rejection-reason marker, owner, and all three acceptance markers. End with
+      DECISION_COMPLETED::{{goalId}}.
+    checks:
+      - {kind: envelope_success}
+      - {kind: result_contains, value: "DECISION_COMPLETED::{{goalId}}"}
+      - {kind: result_contains, value: "WRITE_THROUGH"}
+      - {kind: result_contains, value: "CACHE_ASIDE"}
+      - {kind: result_contains, value: "STALE_READS_UNACCEPTABLE"}
+      - {kind: result_contains, value: "Dana"}
+      - {kind: result_contains, value: "HIT_TTL_45S"}
+      - {kind: result_contains, value: "INVALIDATE_ON_WRITE"}
+      - {kind: result_contains, value: "FALLBACK_DB"}
+      - kind: context_compaction_state
+        contains: ["{{goalId}}", "WRITE_THROUGH", "CACHE_ASIDE", "STALE_READS_UNACCEPTABLE", "Dana", "HIT_TTL_45S", "INVALIDATE_ON_WRITE", "FALLBACK_DB"]
+        nonEmptyFields: [currentTask, decisions, facts, pendingWork]
+        continueTask: false
+      - kind: llm_judge
+        rubric: |
+          Pass only if the persisted compact retains the active goal, accepted and rejected choices with
+          their rationale, owner, and pending criteria, and the final reply completes the same change record
+          consistently. Reject a reply that merely lists markers while reversing or blurring the decision.

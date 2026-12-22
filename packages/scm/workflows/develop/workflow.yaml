@@ -1,0 +1,179 @@
+dslVersion: 3
+name: develop
+description: Implements one task, pushes its feature branch, and creates or updates its merge request.
+goal: Produce one reviewable repository change from one task and its approved plan.
+integrations:
+  source: gitlab
+assistantGuide:
+  summary: >-
+    Checks out a repository, implements the requested change with a coding agent, then pushes a feature branch and opens a merge request.
+  useWhen:
+    - The user asks to implement a task, fix a bug or add a feature in a repository.
+    - An approved technical plan exists and the user asks to carry it out.
+  doNotUseWhen:
+    - The user only wants the change reviewed; run "review" instead.
+    - The user wants a technical plan rather than an implementation.
+    - The change spans more than one repository.
+  sideEffects:
+    - Creates a workflow-owned checkout of the repository.
+    - Commits and pushes a feature branch to the repository.
+    - Creates or updates a merge request on the SCM provider.
+  launchConditions:
+    - A GitLab connection is available for the repository.
+    - The caller supplies a task and an approved plan bound to the repository source snapshot.
+    - The caller supplies a branch name and a merge request title.
+inputSchema: sprout://contracts/develop-input
+outputSchema: sprout://contracts/develop-output
+preflight:
+  assert:
+    # The plan carries its own decision, so there is nothing to cross-check
+    # between two objects: either the plan was approved or the classification
+    # exempted it from review, and a refused plan is not implemented.
+    - message: Development requires one approved plan.
+      items:
+        - "${memberOf(inputs.plan.approval.status, [\"approved\", \"exempt\"])}"
+        - "${(!inputs.plan.questions.some((question) => (question.blocking)))}"
+        - "${(!inputs.task.openQuestions.some((question) => (question.blocking)))}"
+    - message: The approved plan does not bind the exact Task snapshot.
+      items:
+        - "${workflowEqual(inputs.plan.taskSnapshotHash.digest, canonicalSha256(inputs.task))}"
+    - message: The requested branch or base ref does not match the approved Task target.
+      items:
+        - >-
+          ${((((inputs.task.target == null) || (inputs.task.target.type !== "repository")) || (!has(inputs.task.target.workingBranch))) || workflowEqual(inputs.task.target.workingBranch, inputs.branchName))}
+        - >-
+          ${((((((inputs.baseRef == null) || (inputs.task.target == null)) || (inputs.task.target.type !== "repository")) || (inputs.task.target.baseRevision == null)) || (inputs.task.target.baseRevision.kind !== "symbolic")) || workflowEqual(inputs.task.target.baseRevision.selector, inputs.baseRef))}
+runtimePolicy:
+  limits:
+    parallelSteps: 1
+steps:
+  observe:
+    tool: observe_development_target
+    with:
+      repository: ${inputs.repository}
+      baseRef: ${inputs.baseRef}
+      branchName: ${inputs.branchName}
+  source-binding:
+    report: internal
+    assert:
+      - message: The approved plan does not bind the observed repository base.
+        items:
+          - >-
+            ${workflowEqual(inputs.plan.sourceSnapshotHash.digest, canonicalSha256(({"provider": "gitlab", "repositoryExternalId": steps.observe.output.observation.repositoryExternalId, "repositoryPath": steps.observe.output.observation.repositoryPath, "targetBranch": steps.observe.output.observation.targetBranch, "baseSha": steps.observe.output.observation.baseSha})))}
+      - message: Continuing requires an existing open merge request bound to the observed branch head.
+        items:
+          - >-
+            ${((!inputs.resumePublishedChange) || ((((steps.observe.output.observation.branchExists && !workflowEqual(steps.observe.output.observation.headSha, steps.observe.output.observation.baseSha)) && (steps.observe.output.observation.existingPullRequest != null)) && memberOf(steps.observe.output.observation.existingPullRequest.state, ["open", "opened"])) && workflowEqual(steps.observe.output.observation.existingPullRequest.headSha, steps.observe.output.observation.headSha)))}
+    value: ${steps.observe.output}
+    outputSchema: sprout://contracts/scm-development-observation
+  workspace:
+    workflow: prepare-scm-workspace
+    with:
+      workspacePlan: ${steps["source-binding"].output.workspacePlan}
+      source: ${steps["source-binding"].output.checkoutSpec}
+      readOnly: false
+      postTerminalRetentionMs: 604800000
+      installDependencies: true
+      meta:
+        kind: development
+  checkout-ready:
+    report: internal
+    value: >-
+      ${mergeShallow(steps.workspace.output, ({"meta": mergeShallow(steps.workspace.output.meta, ({"observation": steps["source-binding"].output.observation}))}))}
+    outputSchema: sprout://contracts/scm-development-checkout
+  implement:
+    workflow: implement-change
+    when: "${(!inputs.resumePublishedChange)}"
+    execution: persistedChild
+    with:
+      task: ${inputs.task}
+      plan: ${inputs.plan}
+      checkout: ${steps["checkout-ready"].output}
+      connectionBindingRef: ${steps["checkout-ready"].output.connectionBindingRef}
+      change: ${inputs.change}
+      protectedPaths: ${inputs.protectedPaths}
+  published-diff:
+    tool: get_pull_request_diff
+    when: ${inputs.resumePublishedChange}
+    after: [ checkout-ready ]
+    with:
+      repository: ${inputs.repository}
+      pullRequestNumber: ${requirePresent(steps.observe.output.observation.existingPullRequest, "The existing merge request is missing.").pullRequestNumber}
+  published-workspace:
+    tool: storage_inspect_workspace
+    when: ${inputs.resumePublishedChange}
+    after: [ published-diff ]
+    with:
+      storage: ${steps["checkout-ready"].output.storage}
+      path: ${steps["checkout-ready"].output.path}
+      baseBranch: ${steps.observe.output.observation.targetBranch}
+  published-checks:
+    tool: storage_run_project_check
+    when: ${inputs.resumePublishedChange}
+    after: [ published-workspace ]
+    with:
+      storage: ${steps["checkout-ready"].output.storage}
+      path: ${steps["checkout-ready"].output.path}
+      checks: [ build, lint, test ]
+  implementation-result:
+    report: internal
+    assert:
+      - message: The published checkout changed or exceeds the admitted path scope.
+        items:
+          - >-
+            ${((!inputs.resumePublishedChange) || ((((workflowEqual(requirePresent(steps["published-workspace"].output, "Published workspace inspection is missing.").inspection.head, steps.observe.output.observation.headSha) && (!requirePresent(steps["published-workspace"].output, "Published workspace inspection is missing.").inspection.dirty)) && (!requirePresent(steps["published-workspace"].output, "Published workspace inspection is missing.").inspection.changedPathsTruncated)) && (size(requirePresent(steps["published-workspace"].output, "Published workspace inspection is missing.").inspection.errors) === 0)) && requirePresent(steps["published-workspace"].output, "Published workspace inspection is missing.").inspection.changedPaths.every((path) => ((inputs.plan.steps.some((step) => (memberOf(path, step.affectedPaths))) && (!inputs.protectedPaths.some((protectedPath) => ((workflowEqual(path, protectedPath) || path.startsWith((protectedPath + "/")))))))))))}
+    select:
+      - when: ${inputs.resumePublishedChange}
+        value:
+          verificationNotes: [ "Continuing the existing published change. Previous check and audit verdicts are not reused; the current head requires fresh risk-based verification and CI." ]
+          checks: ${requirePresent(steps["published-checks"].output, "Published check report is missing.").report}
+          implementation:
+            state: changed
+            change:
+              provider: gitlab
+              repositoryPath: ${steps.observe.output.observation.repositoryPath}
+              sourceBranch: ${steps.observe.output.observation.branchName}
+              targetBranch: ${steps.observe.output.observation.targetBranch}
+              headSha: ${steps.observe.output.observation.headSha}
+              baseSha: ${steps.observe.output.observation.baseSha}
+              pullRequestNumber: ${requirePresent(steps.observe.output.observation.existingPullRequest, "The existing merge request is missing.").pullRequestNumber}
+              webUrl: ${requirePresent(steps.observe.output.observation.existingPullRequest, "The existing merge request is missing.").webUrl}
+            summary:
+              files: >-
+                ${requireMaxSize(requirePresent(steps["published-diff"].output, "Published diff is missing.").files.map((file) => (({"path": file.filename, "status": ((file.status === "removed") ? "deleted" : file.status), "insertions": file.additions, "deletions": file.deletions}))), 500)}
+              filesTruncated: ${!requirePresent(steps["published-diff"].output, "Published diff is missing.").complete}
+              totalFiles: "${size(requirePresent(steps[\"published-diff\"].output, \"Published diff is missing.\").files)}"
+              totalInsertions: "${sumBy(requirePresent(steps[\"published-diff\"].output, \"Published diff is missing.\").files, (file) => (file.additions))}"
+              totalDeletions: "${sumBy(requirePresent(steps[\"published-diff\"].output, \"Published diff is missing.\").files, (file) => (file.deletions))}"
+            commitSha: ${steps.observe.output.observation.headSha}
+            externalChangeState: linked
+            recovery: null
+      - value: ${requirePresent(steps.implement.output, "Implementation result is missing.")}
+    outputSchema: sprout://contracts/scm-implementation-output
+  review-plan:
+    report: internal
+    with:
+      plan: ${inputs.plan}
+      task: ${inputs.task}
+      protectedPaths: ${inputs.protectedPaths}
+    code: |
+      const plan = inputs.plan;
+      const selected = new Set(plan.implementation.auditFocus.map(focus => focus.domainRef.domain === "docs" ? "documentation" : focus.domainRef.domain));
+      selected.add("correctness"); selected.add("tests");
+      const domains = requireNonEmpty([...selected].sort());
+      const domainDepths = associateBy(plan.implementation.auditFocus.filter(focus => focus.depth === "deep"), focus => focus.domainRef.domain === "docs" ? "documentation" : focus.domainRef.domain, focus => focus.depth);
+      const risk = plan.risks.some(risk => risk.exposure === "high") || plan.approval.profile.criticality === "high"
+        ? "high" : plan.risks.some(risk => risk.exposure === "medium") || plan.approval.profile.criticality === "medium" ? "medium" : "low";
+      return {domains, domainDepths, requiredTestCaseIds: [...new Set(plan.testing.cases.filter(test => test.automation === "required").map(test => test.id))],
+        task: inputs.task, taskProfile: plan.approval.profile, title: inputs.task.title, key: inputs.task.key, description: inputs.task.description,
+        routing: {requested: "auto", risk, complexity: plan.complexity.level, scope: plan.approval.profile.scope,
+          riskFlags: plan.risks.map(risk => risk.flag ?? risk.customFlag ?? "unknown_risk"),
+          allowedPaths: [...new Set(plan.steps.flatMap(step => step.affectedPaths))], protectedPaths: inputs.protectedPaths}};
+    outputSchema: sprout://contracts/audit-plan-request
+
+returns:
+  authorSummary: ${steps["implementation-result"].output.authorSummary}
+  verificationNotes: ${steps["implementation-result"].output.verificationNotes}
+  implementation: ${steps["implementation-result"].output.implementation}
+  checks: ${steps["implementation-result"].output.checks}
+  reviewPlan: ${steps["review-plan"].output}

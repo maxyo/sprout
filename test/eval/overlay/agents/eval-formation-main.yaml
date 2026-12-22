@@ -1,0 +1,17 @@
+schemaVersion: 2
+name: eval-formation-main
+identity:
+  description: Eval-only smart-profile conversation source for memory formation reconciliation
+llm:
+  profile: smart
+runtime:
+  mode: direct
+tools:
+  - memory_recall
+  - memory_remember
+memory:
+  read: true
+  write: true
+  forget: false
+  formation: true
+  entities: [Fact, Team]

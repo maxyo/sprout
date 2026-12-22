@@ -1,0 +1,6 @@
+issueKey: FUL-421
+repository: '{{projectPath}}'
+baseRef: main
+requireAcceptanceCriteria: true
+researchDepth: minimal
+review: never

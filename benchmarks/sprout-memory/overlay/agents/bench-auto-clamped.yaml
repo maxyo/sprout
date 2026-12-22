@@ -1,0 +1,21 @@
+schemaVersion: 2
+name: bench-auto-clamped
+identity:
+  description: Benchmark-only smart subject with a low automatic-memory importance ceiling
+llm:
+  profile: smart
+runtime:
+  mode: direct
+tools:
+  - memory_recall
+memory:
+  read: true
+  write: true
+  forget: false
+  formation: true
+  maxImportance: 0.3
+  entities:
+    - Fact
+    - Project
+delegation:
+  delegable: false

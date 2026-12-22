@@ -1,0 +1,70 @@
+{
+  "task": {
+    "key": "sprout:eval-operations-system",
+    "title": "Rotate shared JWT signing keys across the platform",
+    "description": "Update deployment runtime configuration and secret rollout steps for every cluster and worker that uses the shared JWT signing keys.",
+    "target": null,
+    "acceptanceCriteria": [
+      {
+        "id": "ec691631-c7e3-469a-8171-2f11e66975b2",
+        "description": "All platform runtimes use the rotated signing keys without downtime.",
+        "verification": "Verify key rotation across every cluster and worker environment."
+      }
+    ],
+    "requirements": [
+      {
+        "id": "7effedcc-84ab-4295-899f-1c9614336214",
+        "text": "Coordinate rollout steps across every runtime that consumes the shared keys."
+      }
+    ],
+    "constraints": [
+      {
+        "id": "dcc56f2c-2c3f-4a1c-8eb9-49db3c053614",
+        "text": "Treat the change as an operational rollout with platform-wide blast radius."
+      }
+    ],
+    "decisions": [],
+    "dependencies": [],
+    "references": [],
+    "artifacts": [],
+    "openQuestions": []
+  },
+  "context": {
+    "coverage": {
+      "complete": true,
+      "missingRequiredSourceCount": 0,
+      "optionalOmittedSourceCount": 0,
+      "missingRequiredResolverCount": 0
+    },
+    "facts": [
+      {
+        "statement": "The work affects broad runtime operations rather than one component implementation detail.",
+        "evidenceIndices": [
+          0
+        ]
+      }
+    ],
+    "contradictions": [],
+    "evidenceCatalog": [
+      {
+        "evidenceIndex": 0,
+        "sourceKind": "human_principal",
+        "summary": "The task changes shared runtime configuration and secret rollout across the platform."
+      }
+    ]
+  },
+  "evidences": [
+    {
+      "id": "00000000-0000-4000-8000-000000000418",
+      "source": {
+        "kind": "human_principal",
+        "principal": {
+          "kind": "sprout_user",
+          "userId": "00000000-0000-4000-8000-000000000001"
+        }
+      },
+      "summary": "The task changes shared runtime configuration and secret rollout across the platform.",
+      "observedAt": "2026-07-28T10:00:00.000Z"
+    }
+  ]
+}

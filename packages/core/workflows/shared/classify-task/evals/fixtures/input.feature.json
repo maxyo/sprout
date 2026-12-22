@@ -1,0 +1,70 @@
+{
+  "task": {
+    "key": "sprout:eval-feature-cross-component",
+    "title": "Add a tenant-wide export approval flow",
+    "description": "Add a new approval flow that spans the admin UI, public API, and background worker before export jobs run for one tenant.",
+    "target": null,
+    "acceptanceCriteria": [
+      {
+        "id": "9e45401a-21c4-4f4f-89ef-cf377c64305a",
+        "description": "Export jobs require an approval before execution.",
+        "verification": "Request an export and verify approval is required before the job starts."
+      }
+    ],
+    "requirements": [
+      {
+        "id": "ce6130de-fbe6-4b41-8615-ae4603dba75d",
+        "text": "Coordinate the approval state across UI, API, and worker components."
+      }
+    ],
+    "constraints": [
+      {
+        "id": "2205f822-548e-48ea-8a73-0b493fcd69bd",
+        "text": "Preserve the current export job execution model after approval."
+      }
+    ],
+    "decisions": [],
+    "dependencies": [],
+    "references": [],
+    "artifacts": [],
+    "openQuestions": []
+  },
+  "context": {
+    "coverage": {
+      "complete": true,
+      "missingRequiredSourceCount": 0,
+      "optionalOmittedSourceCount": 0,
+      "missingRequiredResolverCount": 0
+    },
+    "facts": [
+      {
+        "statement": "The task adds a new capability spanning several cooperating components.",
+        "evidenceIndices": [
+          0
+        ]
+      }
+    ],
+    "contradictions": [],
+    "evidenceCatalog": [
+      {
+        "evidenceIndex": 0,
+        "sourceKind": "human_principal",
+        "summary": "The request introduces a new approval flow across the UI, API, and worker."
+      }
+    ]
+  },
+  "evidences": [
+    {
+      "id": "00000000-0000-4000-8000-0000000003f7",
+      "source": {
+        "kind": "human_principal",
+        "principal": {
+          "kind": "sprout_user",
+          "userId": "00000000-0000-4000-8000-000000000001"
+        }
+      },
+      "summary": "The request introduces a new approval flow across the UI, API, and worker.",
+      "observedAt": "2026-07-28T10:00:00.000Z"
+    }
+  ]
+}

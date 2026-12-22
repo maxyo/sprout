@@ -1,0 +1,1365 @@
+dslVersion: 3
+name: task-analysis
+description: >-
+  Analyses a task from Confluence pages, Jira issues and GitLab repositories,
+  interviews the requester in the thread, publishes cited solution options with
+  diagrams to Confluence, revises them on feedback and hands the approved plan
+  over to Jira.
+goal: >-
+  Give the requester an approved, reviewable Confluence analysis of the task
+  with alternatives, diagrams and work items, and optionally the Jira issues to
+  implement it.
+assistantGuide:
+  summary: >-
+    Multi-source task analysis: reads the linked sources, interviews the
+    requester in the thread, publishes a Confluence page with options and
+    diagrams, takes corrections and can create Jira issues from the approved plan.
+  useWhen:
+    - A task needs analysis and design across several sources before anyone plans or implements it.
+    - The requester wants solution alternatives with diagrams on a Confluence page they can comment on.
+    - An approved analysis should become a Jira epic with one issue per work item, optionally planned or developed.
+  doNotUseWhen:
+    - The work is one Jira issue that only needs a technical plan — that is `jira-plan-task`.
+    - The change should be implemented right away from one Jira issue — that is `jira-develop`.
+    - The question is about how existing code works — that is `research-repository`.
+  sideEffects:
+    - Creates read-only checkouts of the named GitLab repositories.
+    - Asks the requester questions in the launch thread and waits for the replies, for up to a day per question.
+    - Creates one Confluence page and publishes a new version of it for every revision, with diagram attachments.
+    - After approval and an explicit «да» in the thread, creates a Jira epic, one issue per work item and blocking links between them in one action.
+    - For the plan handoffs, runs `jira-plan-task` per created issue; for the develop handoff, also runs `jira-develop` after one more «да» for the issues that depend on nothing — dependent issues are left for the requester to start once their blockers merge.
+  launchConditions:
+    - A Confluence connection, a Jira connection and a GitLab connection are bound.
+    - The launch happens in a Slack or Telegram thread where the requester can answer; otherwise every question falls back to a form.
+    - '`space` is the key of an existing Confluence space; `parentPageId` is a page or folder id in it, or null.'
+    - Every handoff other than `none` needs `jiraProjectKey`.
+    - Extract `issueKey` from Jira browse links (`/browse/<KEY>`) and `repository` (the path with namespace, such as `group/sub/project`) plus `baseRef` (from `/-/tree/<ref>`) from GitLab links; never pass raw URLs for these two source kinds. A Confluence source keeps the page URL as given.
+    - Take `space` from `/wiki/spaces/<KEY>/` of a Confluence link the requester gave for the analysis or for its parent, and ask for it when there is none instead of guessing. Use the page or folder id (`/pages/<id>`, `/folder/<id>`) of a link the requester calls the parent as `parentPageId`; otherwise null.
+    - Set `handoff` from the request — create issues → `jira_issues`; also plan them → `jira_issues_and_plan`; also implement them → `jira_issues_and_develop`; otherwise `none`. Derive `jiraProjectKey` from the key prefix of a Jira source unless the requester names another project.
+integrations:
+  knowledge: confluence
+  tracker: jira
+  source: gitlab
+agents:
+  include:
+    - ./agents
+inputSchema: sprout://contracts/task-analysis-input
+outputSchema:
+  type: object
+  additionalProperties: false
+  required: [status, plan, pageUrl, revisions, handoff]
+  properties:
+    status:
+      enum: [approved, aborted, not_approved]
+      description: >-
+        approved when the requester accepted the analysis; aborted when they
+        stopped it; not_approved when the review ended without a decision.
+    plan:
+      $ref: sprout://contracts/task-analysis-plan
+    pageUrl:
+      type: string
+      minLength: 1
+      description: Link to the published Confluence page.
+    revisions:
+      type: array
+      maxItems: 10
+      description: Revisions published after the first one, in order.
+      items:
+        type: object
+        additionalProperties: false
+        required: [revision, summary]
+        properties:
+          revision:
+            type: integer
+            minimum: 2
+            description: Revision number that was published.
+          summary:
+            type: string
+            description: What changed in that revision.
+    handoff:
+      type: object
+      additionalProperties: false
+      required: [mode, status, epic, issues, plans, developments]
+      description: What the handoff to Jira did.
+      properties:
+        mode:
+          enum: [none, jira_issues, jira_issues_and_plan, jira_issues_and_develop]
+          description: The handoff the requester asked for.
+        status:
+          enum: [none, not_approved, declined, completed, partial]
+          description: >-
+            none when no handoff was asked for; not_approved when the plan was
+            not approved; declined when the requester did not confirm; partial
+            when some issue, plan or development is missing; completed otherwise.
+        epic:
+          anyOf:
+            - type: object
+              additionalProperties: false
+              required: [key, url]
+              properties:
+                key:
+                  anyOf: [{type: string}, {type: 'null'}]
+                  description: Key of the created epic, or null when Jira returned none.
+                url:
+                  anyOf: [{type: string}, {type: 'null'}]
+                  description: Browse link of the epic, or null when Jira returned none.
+            - type: 'null'
+          description: The epic created for the analysis, or null when none was created.
+        issues:
+          type: array
+          maxItems: 32
+          description: One entry per work item, in dependency order.
+          items:
+            type: object
+            additionalProperties: false
+            required: [workItemIndex, title, repository, issueKey, url]
+            properties:
+              workItemIndex:
+                type: integer
+                minimum: 0
+                description: Zero-based index of the work item in the plan.
+              title:
+                type: string
+                description: Title of the work item.
+              repository:
+                type: string
+                description: Repository the work item lands in.
+              issueKey:
+                anyOf: [{type: string}, {type: 'null'}]
+                description: Key of the created issue, or null when it was not created.
+              url:
+                anyOf: [{type: string}, {type: 'null'}]
+                description: Browse link of the created issue, or null.
+        plans:
+          type: array
+          maxItems: 32
+          description: Result of jira-plan-task per issue, when planning was requested.
+          items:
+            type: object
+            additionalProperties: false
+            required: [issueKey, status]
+            properties:
+              issueKey:
+                type: string
+                description: The planned issue.
+              status:
+                anyOf: [{type: string}, {type: 'null'}]
+                description: Status returned by jira-plan-task, or null when the run failed.
+        developments:
+          type: array
+          maxItems: 32
+          description: Result of jira-develop per issue, when development was requested; dependent issues are listed as deferred.
+          items:
+            type: object
+            additionalProperties: false
+            required: [issueKey, status]
+            properties:
+              issueKey:
+                type: string
+                description: The developed issue.
+              status:
+                anyOf: [{type: string}, {type: 'null'}]
+                description: Status returned by jira-develop, deferred when the issue waits for its blockers to merge, or null when the run failed.
+locals:
+  analysis_key: ${"task-analysis:" + run.id}
+  page_title: >-
+    ${"Анализ задачи: " + truncateUtf8((inputs.description.trim().split("\n")[0] ?? "").trim(), 180, "…") + " · " + run.id.substring(0, 8)}
+  approved: ${steps.review.output.accumulator.status === "approved"}
+steps:
+  sources:
+    report: internal
+    with:
+      sources: ${inputs.sources}
+    code: |
+      const confluence = [];
+      const jira = [];
+      const gitlab = [];
+      for (const source of inputs.sources) {
+        if (source.kind === "confluence") {
+          confluence.push({title: source.url, url: source.url});
+        } else if (source.kind === "jira") {
+          jira.push(source.issueKey);
+        } else {
+          gitlab.push({
+            alias: "repo-" + String(gitlab.length + 1),
+            repository: source.repository,
+            baseRef: source.baseRef,
+            purpose: source.purpose,
+          });
+        }
+      }
+      return {confluence, jira, gitlab};
+    outputSchema:
+      type: object
+      additionalProperties: false
+      required: [confluence, jira, gitlab]
+      properties:
+        confluence:
+          type: array
+          maxItems: 32
+          description: Confluence pages to read, as planning sources.
+          items:
+            $ref: sprout://tools/fetch_confluence_planning_documents/input#/properties/sources/items
+        jira:
+          type: array
+          maxItems: 32
+          description: Jira issue keys to read.
+          items:
+            type: string
+            description: One Jira issue key.
+        gitlab:
+          type: array
+          maxItems: 32
+          description: Repositories to research, each with a generated alias.
+          items:
+            type: object
+            additionalProperties: false
+            required: [alias, repository, baseRef, purpose]
+            properties:
+              alias:
+                type: string
+                description: Generated kebab-case alias of the repository.
+              repository:
+                type: string
+                description: Repository path as the SCM provider addresses it.
+              baseRef:
+                anyOf: [{type: string}, {type: 'null'}]
+                description: Branch or tag to research, or null for the default branch.
+              purpose:
+                anyOf: [{type: string}, {type: 'null'}]
+                description: Why the requester named the repository, or null.
+
+  confluence_documents:
+    tool: fetch_confluence_planning_documents
+    when: ${steps.sources.output.confluence.length > 0}
+    onFailure: return
+    with:
+      sources: ${steps.sources.output.confluence}
+      maxDocuments: 32
+
+  jira_issues:
+    when: ${steps.sources.output.jira.length > 0}
+    forEach:
+      items: ${steps.sources.output.jira}
+      key: ${item}
+      maxItems: 32
+      maxConcurrency: 4
+      onFailure: retainCompleted
+      tool: get_jira_issue
+      with:
+        issueKey: ${item}
+        includeComments: true
+
+  research_questions:
+    agent: research-questioner
+    when: ${steps.sources.output.gitlab.length > 0}
+    llm:
+      profile: balanced
+      reasoningEffort: medium
+    with:
+      description: ${inputs.description}
+      repositories: ${steps.sources.output.gitlab}
+      documents: ${steps.confluence_documents.output?.documents ?? []}
+      issues: ${(steps.jira_issues.output?.completed ?? []).map((entry) => entry.output)}
+
+  research_requests:
+    report: internal
+    with:
+      description: ${inputs.description}
+      repositories: ${steps.sources.output.gitlab}
+      proposals: ${steps.research_questions.output?.repositories ?? []}
+    code: |
+      return inputs.repositories.map((repository) => {
+        const proposal = inputs.proposals.find((candidate) => candidate.alias === repository.alias);
+        const fallback = {
+          id: "task-relevant-code",
+          question: "Which modules, entry points, contracts and data structures of this repository does the task touch, and how do they work today?",
+          context: truncateUtf8(inputs.description, 8000, ""),
+        };
+        const [first, ...rest] = take(distinctBy(proposal === undefined ? [] : proposal.questions, (question) => question.id), 12);
+        return {
+          alias: repository.alias,
+          repository: repository.repository,
+          baseRef: repository.baseRef,
+          purpose: repository.purpose ?? truncateUtf8(inputs.description, 4000, ""),
+          questions: [first ?? fallback, ...rest],
+        };
+      });
+    outputSchema:
+      type: array
+      maxItems: 32
+      description: One research request per repository.
+      items:
+        $ref: sprout://contracts/scm-research-repository-input
+
+  research:
+    when: ${steps.research_requests.output.length > 0}
+    forEach:
+      items: ${steps.research_requests.output}
+      key: ${item.alias}
+      maxItems: 32
+      maxConcurrency: 2
+      execution: persistedChild
+      workflow: research-repository
+      onFailure: retainCompleted
+      with: ${item}
+
+  digest:
+    agent: source-analyst
+    llm:
+      profile: smart
+      reasoningEffort: medium
+    session:
+      policy: prefer
+      strategy: fresh
+      bindTo: ${locals.analysis_key}
+    with:
+      description: ${inputs.description}
+      documents: ${steps.confluence_documents.output?.documents ?? []}
+      unreadableDocuments: >-
+        ${steps.confluence_documents.outcome.failure === null
+          ? (steps.confluence_documents.output?.unreadable ?? [])
+          : steps.sources.output.confluence.map((source) => source.url + " (" + (steps.confluence_documents.outcome.failure?.message ?? "read failed") + ")")}
+      issues: ${(steps.jira_issues.output?.completed ?? []).map((entry) => entry.output)}
+      missingIssues: ${(steps.jira_issues.output?.missingKeys ?? []).map((key) => String(key))}
+      research: >-
+        ${(steps.research.output?.completed ?? []).map((entry) => ({
+          alias: entry.output.alias,
+          repository: entry.output.repository,
+          answers: entry.output.answers,
+        }))}
+      missingRepositories: ${(steps.research.output?.missingKeys ?? []).map((key) => String(key))}
+
+  interview:
+    dialog:
+      agent: task-interviewer
+      idempotencyKey: ${locals.analysis_key}
+      maxTurns: 10
+      turnTimeoutMs: 86400000
+      onTimeout: return
+      llm:
+        profile: smart
+        reasoningEffort: medium
+      session:
+        policy: prefer
+        forkOf: digest
+        bindTo: ${locals.analysis_key}
+      with:
+        description: ${inputs.description}
+        digest: ${steps.digest.output}
+
+  draft:
+    agent: solution-architect
+    llm:
+      profile: smart
+      reasoningEffort: high
+    session:
+      policy: prefer
+      strategy: fork
+      from: ${steps.interview.output.accumulator.sessionRef}
+      bindTo: ${locals.analysis_key}
+    with:
+      description: ${inputs.description}
+      digest: ${steps.digest.output}
+      interview:
+        summary: ${steps.interview.output.accumulator.summary}
+        transcript: ${steps.interview.output.accumulator.transcript}
+        endedBy: ${steps.interview.output.accumulator.endedBy}
+      research: >-
+        ${(steps.research.output?.completed ?? []).map((entry) => ({
+          repository: entry.output.repository,
+          answers: entry.output.answers,
+        }))}
+      documents: >-
+        ${(steps.confluence_documents.output?.documents ?? []).map((document) => ({title: document.title, url: document.url}))}
+      repositories: ${steps.sources.output.gitlab.map((repository) => repository.repository)}
+
+  diagrams:
+    workflow: task-analysis-diagrams
+    execution: persistedChild
+    with:
+      description: ${inputs.description}
+      draft: ${steps.draft.output}
+
+  finalize:
+    report: internal
+    with:
+      draft: ${steps.draft.output}
+      diagrams: ${steps.diagrams.output}
+      id: >-
+        ${deterministicUuid({analysis: run.id})}
+    code: |
+      return {
+        ...inputs.draft,
+        id: inputs.id,
+        revision: 1,
+        diagrams: inputs.diagrams.diagrams,
+        diagramGaps: inputs.diagrams.diagramGaps,
+      };
+    outputSchema:
+      $ref: sprout://tools/publish_task_analysis_page/input#/properties/plan
+
+  publish:
+    tool: publish_task_analysis_page
+    approval: inherited
+    with:
+      plan: ${steps.finalize.output}
+      title: ${locals.page_title}
+      spaceKey: ${inputs.space}
+      parentPageId: ${inputs.parentPageId}
+      existingPage: null
+
+  published_plan:
+    report: internal
+    with:
+      plan: ${steps.finalize.output}
+      published: ${steps.publish.output}
+    code: |
+      return {
+        ...inputs.plan,
+        confluencePage: {id: inputs.published.pageId, version: inputs.published.version, url: inputs.published.url},
+        approval: {status: "draft", decidedBy: null, decidedAt: null},
+      };
+    outputSchema: sprout://contracts/task-analysis-plan
+
+  intro:
+    report: internal
+    with:
+      url: ${steps.publish.output.url}
+      warnings: ${steps.publish.output.warnings}
+      plan: ${steps.finalize.output}
+    code: |
+      const plan = inputs.plan;
+      const levels = {low: "низкая", medium: "средняя", high: "высокая"};
+      const weight = {low: 0, medium: 1, high: 2};
+      const options = plan.options.map((option, index) => {
+        const top = sortBy(option.risks, (risk) => -(weight[risk.impact] * 3 + weight[risk.likelihood]))[0];
+        return (index === plan.recommendedOptionIndex ? "★ " : "") + String(index + 1) + ". "
+          + truncateUtf8(option.title, 90, "…") + " — трудоёмкость " + levels[option.effort]
+          + (top === undefined ? "" : ", главный риск: " + truncateUtf8(top.description, 110, "…"));
+      });
+      const blocking = plan.openQuestions.filter((question) => question.blocking).length;
+      const body = [
+        truncateUtf8(plan.summary, 350, "…"),
+        "Варианты:\n" + options.join("\n"),
+        "★ Почему: " + truncateUtf8(plan.recommendationRationale, 250, "…"),
+        "Задач в плане: " + String(plan.workItems.length) + ". Блокирующих открытых вопросов: " + String(blocking) + ".",
+        ...(inputs.warnings.length === 0 ? [] : ["Не все схемы удалось отрисовать — они на странице исходником (" + String(inputs.warnings.length) + ")."]),
+      ].join("\n\n");
+      return [
+        "Анализ опубликован: " + inputs.url,
+        truncateUtf8(body, 1100, "…"),
+        "Оставь комментарии на странице и напиши сюда «готово» — или пиши правки прямо сюда. «утверждаю» — утвердить, «отмена» — остановить анализ.",
+      ].join("\n\n");
+    outputSchema:
+      type: string
+      minLength: 1
+      maxLength: 10000
+      description: First review message posted to the thread.
+
+  review:
+    repeat:
+      initial:
+        plan: ${steps.published_plan.output}
+        status: open
+        decidedBy: null
+        reviewedCommentIds: []
+        pendingFeedback: null
+        changelog: []
+        message: ${steps.intro.output}
+      until: ${accumulator.status !== "open"}
+      maxIterations: 10
+      execution: persistedChild
+      with:
+        state: ${accumulator}
+        iteration: ${iteration}
+        description: ${inputs.description}
+        title: ${locals.page_title}
+        spaceKey: ${inputs.space}
+      workflow:
+        description: >-
+          One review round of a published task analysis: waits for corrections
+          in the thread, reads new page comments, and approves, revises and
+          republishes, asks back or aborts.
+        goal: Move the analysis one step closer to an approved revision.
+        inputSchema:
+          type: object
+          additionalProperties: false
+          required: [state, iteration, description, title, spaceKey]
+          properties:
+            state: &review_state
+              type: object
+              additionalProperties: false
+              required: [plan, status, decidedBy, reviewedCommentIds, pendingFeedback, changelog, message]
+              description: Review state carried between rounds.
+              properties:
+                plan:
+                  $ref: sprout://contracts/task-analysis-plan
+                status:
+                  enum: [open, approved, aborted, timeout]
+                  description: open while the review continues; the other values end it.
+                decidedBy:
+                  anyOf: [{type: string}, {type: 'null'}]
+                  description: Who approved or aborted the analysis, or null.
+                reviewedCommentIds:
+                  type: array
+                  maxItems: 1000
+                  description: Page comment ids already applied or otherwise handled.
+                  items:
+                    type: string
+                    description: One Confluence comment id.
+                pendingFeedback:
+                  anyOf:
+                    - type: object
+                      additionalProperties: false
+                      required: [replies, commentIds]
+                      properties:
+                        replies:
+                          type: array
+                          maxItems: 5
+                          description: Thread replies of earlier rounds that are not applied yet, oldest first.
+                          items:
+                            type: string
+                            description: One reply.
+                        commentIds:
+                          type: array
+                          maxItems: 100
+                          description: Page comments the reviser already saw but did not apply yet.
+                          items:
+                            type: string
+                            description: One Confluence comment id.
+                    - type: 'null'
+                  description: >-
+                    Feedback a clarifying question or a failed revision left
+                    unapplied, or null when everything so far is applied.
+                changelog:
+                  type: array
+                  maxItems: 10
+                  description: Revisions published after the first one.
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [revision, summary]
+                    properties:
+                      revision:
+                        type: integer
+                        minimum: 2
+                        description: Revision number that was published.
+                      summary:
+                        type: string
+                        description: What changed in that revision.
+                message:
+                  type: string
+                  minLength: 1
+                  maxLength: 10000
+                  description: Message the next round posts to the thread.
+            iteration:
+              type: integer
+              minimum: 1
+              description: The 1-based review round.
+            description:
+              type: string
+              minLength: 1
+              maxLength: 16000
+              description: The original task description.
+            title:
+              type: string
+              minLength: 1
+              maxLength: 255
+              description: Title of the Confluence page.
+            spaceKey:
+              type: string
+              minLength: 1
+              maxLength: 255
+              description: Key of the space holding the page.
+        outputSchema: *review_state
+        steps:
+          feedback:
+            questionSet:
+              mode: reply
+              idempotencyKey:
+                analysis: ${inputs.state.plan.id}
+                round: ${inputs.iteration}
+              policy: first
+              timeoutMs: 259200000
+              onTimeout: return
+              questions: >-
+                ${[{id: "reply", prompt: inputs.state.message}]}
+
+          inline_comments:
+            tool: get_page_inline_comments
+            after: [feedback]
+            onFailure: return
+            with:
+              pageId: ${inputs.state.plan.confluencePage.id}
+              maxResults: 100
+
+          footer_comments:
+            tool: get_page_footer_comments
+            after: [feedback]
+            onFailure: return
+            with:
+              pageId: ${inputs.state.plan.confluencePage.id}
+              maxResults: 100
+
+          triage:
+            report: internal
+            with:
+              feedback: ${steps.feedback.output}
+              comments: >-
+                ${[...(steps.inline_comments.output?.comments ?? []), ...(steps.footer_comments.output?.comments ?? [])]}
+              reviewed: ${inputs.state.reviewedCommentIds}
+              pending: ${inputs.state.pendingFeedback}
+              plan: ${inputs.state.plan}
+            code: |
+              const answer = inputs.feedback === null ? undefined : inputs.feedback.answers[0];
+              const response = answer === undefined ? null : answer.response;
+              const raw = response !== null && typeof response === "object" && !Array.isArray(response)
+                ? response["reply"]
+                : null;
+              const finish = raw === "__finish__";
+              const reply = !finish && typeof raw === "string" && raw.trim() !== "" ? raw.trim() : null;
+              const pendingIds = inputs.pending === null ? [] : inputs.pending.commentIds;
+              const fresh = inputs.comments
+                .filter((comment) => !inputs.reviewed.includes(comment.id) && comment.resolved !== true)
+                .map((comment) => ({
+                  id: comment.id,
+                  type: comment.type,
+                  body: truncateUtf8((comment.body ?? "").replace(/<[^>]*>/gu, " ").replace(/\s+/gu, " ").trim(), 4000, "…"),
+                  anchorText: comment.anchorText === null ? null : truncateUtf8(comment.anchorText, 1000, "…"),
+                  createdAt: comment.createdAt,
+                }))
+                .filter((comment) => comment.body !== "");
+              const unseen = fresh.filter((comment) => !pendingIds.includes(comment.id));
+              const words = reply === null ? "" : reply.toLowerCase().split(/[\s,.!;:]+/u).filter((part) => part !== "").join(" ");
+              const approvals = ["ок", "ok", "окей", "okay", "утверждаю", "утвердить", "утверждено", "согласовано", "approve", "approved", "lgtm"];
+              const quick = finish
+                ? "clarify"
+                : reply === null && unseen.length === 0
+                  ? "timeout"
+                  : reply !== null && approvals.includes(words) && fresh.length === 0 && inputs.pending === null
+                    ? "approve"
+                    : null;
+              const {id, revision, diagrams, diagramGaps, confluencePage, approval, ...draft} = inputs.plan;
+              return {
+                reply,
+                responder: answer === undefined ? null : answer.responderUserId,
+                comments: take(fresh, 40),
+                commentIds: distinctBy([...inputs.reviewed, ...inputs.comments.map((comment) => comment.id)], (value) => value),
+                quick,
+                draft,
+                diagrams: diagrams.map((diagram) => ({id: diagram.id, kind: diagram.kind, title: diagram.title, optionIndex: diagram.optionIndex})),
+              };
+            outputSchema:
+              type: object
+              additionalProperties: false
+              required: [reply, responder, comments, commentIds, quick, draft, diagrams]
+              properties:
+                reply:
+                  anyOf: [{type: string}, {type: 'null'}]
+                  description: The requester's reply text, or null when none arrived or the finish button was pressed.
+                responder:
+                  anyOf: [{type: string}, {type: 'null'}]
+                  description: Who replied, or null.
+                comments:
+                  type: array
+                  maxItems: 40
+                  description: Unresolved page comments not applied in earlier rounds.
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [id, type, body, anchorText, createdAt]
+                    properties:
+                      id:
+                        type: string
+                        description: Comment id.
+                      type:
+                        enum: [footer, inline]
+                        description: Footer or inline comment.
+                      body:
+                        type: string
+                        description: Comment text without markup.
+                      anchorText:
+                        anyOf: [{type: string}, {type: 'null'}]
+                        description: Page text an inline comment is attached to, or null.
+                      createdAt:
+                        anyOf: [{type: string}, {type: 'null'}]
+                        description: When the comment was written, or null.
+                commentIds:
+                  type: array
+                  maxItems: 1000
+                  description: Every comment id seen so far.
+                  items:
+                    type: string
+                    description: One Confluence comment id.
+                quick:
+                  anyOf:
+                    - enum: [approve, timeout, clarify]
+                    - type: 'null'
+                  description: >-
+                    Decision taken without the reviser — clarify when the finish
+                    button was pressed — or null when the feedback needs reading.
+                draft:
+                  $ref: sprout://contracts/task-analysis-plan-draft
+                diagrams:
+                  type: array
+                  maxItems: 12
+                  description: Diagrams on the page.
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [id, kind, title, optionIndex]
+                    properties:
+                      id:
+                        type: string
+                        description: Diagram id.
+                      kind:
+                        type: string
+                        description: Diagram kind from the catalog.
+                      title:
+                        type: string
+                        description: Diagram caption.
+                      optionIndex:
+                        anyOf: [{type: integer}, {type: 'null'}]
+                        description: Option the diagram belongs to, or null for an overview diagram.
+
+          reviser:
+            agent: plan-reviser
+            when: ${steps.triage.output.quick === null}
+            llm:
+              profile: smart
+              reasoningEffort: high
+            with:
+              description: ${inputs.description}
+              draft: ${steps.triage.output.draft}
+              diagrams: ${steps.triage.output.diagrams}
+              reply: ${steps.triage.output.reply}
+              comments: ${steps.triage.output.comments}
+              previousMessage: ${inputs.state.message}
+              pendingReplies: ${inputs.state.pendingFeedback?.replies ?? []}
+              changelog: ${inputs.state.changelog}
+              revision: ${inputs.state.plan.revision}
+
+          decision:
+            report: internal
+            value: >-
+              ${steps.triage.output.quick ?? (steps.reviser.output === null
+                ? "clarify"
+                : steps.reviser.output.decision === "revise" && steps.reviser.output.revisedDraft === null
+                  ? "clarify"
+                  : steps.reviser.output.decision)}
+            outputSchema:
+              enum: [approve, revise, clarify, abort, timeout]
+
+          redraw:
+            report: internal
+            when: ${steps.decision.output === "revise"}
+            with:
+              previous: ${steps.triage.output.draft}
+              next: ${requirePresent(steps.reviser.output?.revisedDraft ?? null, "A revision needs a revised draft.")}
+              requested: ${steps.reviser.output?.redrawDiagrams ?? true}
+            code: |
+              const shapes = [inputs.previous, inputs.next].map((draft) => JSON.stringify({
+                landscape: draft.landscape,
+                options: draft.options.map((option) => ({title: option.title, components: option.components, dataChanges: option.dataChanges})),
+                recommended: draft.recommendedOptionIndex,
+                workItems: draft.workItems.map((item) => ({title: item.title, repository: item.repository, dependsOnIndices: item.dependsOnIndices})),
+              }));
+              return inputs.requested || shapes[0] !== shapes[1];
+            outputSchema:
+              type: boolean
+              description: True when the diagrams have to be drawn again.
+
+          diagrams:
+            workflow: task-analysis-diagrams
+            execution: persistedChild
+            when: ${steps.redraw.output === true}
+            onFailure: return
+            with:
+              description: ${inputs.description}
+              draft: ${requirePresent(steps.reviser.output?.revisedDraft ?? null, "A revision needs a revised draft.")}
+
+          revised:
+            report: internal
+            when: >-
+              ${steps.decision.output === "revise" && (steps.redraw.output !== true || steps.diagrams.output !== null)}
+            with:
+              draft: ${requirePresent(steps.reviser.output?.revisedDraft ?? null, "A revision needs a revised draft.")}
+              plan: ${inputs.state.plan}
+              diagrams: ${steps.diagrams.output}
+            code: |
+              return {
+                ...inputs.draft,
+                id: inputs.plan.id,
+                revision: inputs.plan.revision + 1,
+                diagrams: inputs.diagrams === null ? inputs.plan.diagrams : inputs.diagrams.diagrams,
+                diagramGaps: inputs.diagrams === null ? inputs.plan.diagramGaps : inputs.diagrams.diagramGaps,
+              };
+            outputSchema:
+              $ref: sprout://tools/publish_task_analysis_page/input#/properties/plan
+
+          page:
+            tool: get_confluence_page
+            when: ${steps.revised.output !== null}
+            onFailure: return
+            with:
+              pageId: ${inputs.state.plan.confluencePage.id}
+
+          publish:
+            tool: publish_task_analysis_page
+            when: ${steps.revised.output !== null}
+            onFailure: return
+            with:
+              plan: ${requirePresent(steps.revised.output, "The revised plan is missing.")}
+              title: ${inputs.title}
+              spaceKey: ${inputs.spaceKey}
+              parentPageId: null
+              existingPage:
+                id: ${inputs.state.plan.confluencePage.id}
+                version: ${steps.page.output?.versionNumber ?? inputs.state.plan.confluencePage.version}
+
+          next:
+            report: internal
+            with:
+              state: ${inputs.state}
+              decision: ${steps.decision.output}
+              reviserDecision: ${steps.reviser.output?.decision ?? null}
+              triage: ${steps.triage.output}
+              message: ${steps.reviser.output?.message ?? null}
+              redrawFailed: ${steps.redraw.output === true && steps.diagrams.output === null}
+              revised: ${steps.revised.output}
+              published: ${steps.publish.output}
+              publishFailure: ${steps.publish.execution?.failure?.message ?? null}
+              observedVersion: ${steps.page.output?.versionNumber ?? null}
+              decidedAt: ${requirePresent(steps.feedback.runtime.finishedAt, "The feedback has no completion time.")}
+            code: |
+              const instructions = "Оставь комментарии на странице и напиши сюда «готово» — или пиши правки прямо сюда. «утверждаю» — утвердить, «отмена» — остановить анализ.";
+              const state = inputs.state;
+              const settled = {...state, reviewedCommentIds: take(inputs.triage.commentIds, 1000), pendingFeedback: null};
+              const decidedBy = inputs.triage.responder ?? "requester";
+              const post = (text = "") => truncateUtf8(text, 8000, "…") + "\n\n" + instructions;
+              if (inputs.decision === "approve" || inputs.decision === "abort") {
+                const status = inputs.decision === "approve" ? "approved" : "aborted";
+                return {
+                  ...settled,
+                  plan: {...state.plan, approval: {status, decidedBy, decidedAt: inputs.decidedAt}},
+                  status,
+                  decidedBy,
+                };
+              }
+              if (inputs.decision === "timeout") {
+                return {...settled, status: "timeout"};
+              }
+              if (inputs.triage.quick === "clarify") {
+                return {
+                  ...state,
+                  message: post("Кнопка «Хватит, строй план» не утверждает анализ. Напиши «утверждаю», чтобы утвердить, или пришли правки."),
+                };
+              }
+              if (inputs.decision === "revise" && inputs.revised !== null && inputs.published !== null) {
+                const revision = inputs.revised.revision;
+                const summary = inputs.message ?? "Правки внесены.";
+                const overwritten = inputs.observedVersion !== null && inputs.observedVersion !== state.plan.confluencePage.version
+                  ? "\n\nСтраницу правили вручную после ревизии " + String(state.plan.revision)
+                    + " — новая ревизия заменила эти правки, прежний текст остался в истории страницы. Правки лучше присылать сюда или комментариями."
+                  : "";
+                return {
+                  ...settled,
+                  plan: {
+                    ...inputs.revised,
+                    confluencePage: {id: inputs.published.pageId, version: inputs.published.version, url: inputs.published.url},
+                    approval: {status: "draft", decidedBy: null, decidedAt: null},
+                  },
+                  changelog: take([...state.changelog, {revision, summary: truncateUtf8(summary, 4000, "…")}], 10),
+                  message: post("Опубликована ревизия " + String(revision) + ": " + inputs.published.url + "\n\n" + summary + overwritten),
+                };
+              }
+              const replies = [...(state.pendingFeedback === null ? [] : state.pendingFeedback.replies), ...(inputs.triage.reply === null ? [] : [inputs.triage.reply])];
+              const pending = {
+                ...state,
+                pendingFeedback: {
+                  replies: replies.slice(Math.max(0, replies.length - 5)),
+                  commentIds: take(inputs.triage.comments.map((comment) => comment.id), 100),
+                },
+              };
+              if (inputs.decision === "clarify" && inputs.reviserDecision === "clarify") {
+                return {...pending, message: post(inputs.message ?? "Уточни, пожалуйста, что поменять.")};
+              }
+              const reason = inputs.decision === "clarify"
+                ? "Не получилось подготовить ревизию по этим правкам."
+                : inputs.redrawFailed
+                  ? "Не удалось перерисовать схемы для новой ревизии, поэтому она не опубликована."
+                  : "Не удалось опубликовать ревизию: страница изменена вручную или публикация отклонена"
+                    + (inputs.publishFailure === null ? "." : " (" + truncateUtf8(inputs.publishFailure, 300, "…") + ").")
+                    + " Перечитаю страницу в следующем раунде.";
+              return {
+                ...pending,
+                message: post(reason + " Правки сохранены: напиши «готово», чтобы попробовать ещё раз, или уточни, что поменять."),
+              };
+            outputSchema: *review_state
+        returns: ${steps.next.output}
+
+  handoff_confirm:
+    when: ${steps.review.output.accumulator.status === "approved" && inputs.handoff !== "none"}
+    questionSet:
+      mode: reply
+      idempotencyKey:
+        analysis: ${steps.published_plan.output.id}
+        confirm: jira
+      policy: first
+      timeoutMs: 86400000
+      onTimeout: return
+      questions: >-
+        ${[{id: "reply", prompt: truncateUtf8("План утверждён. Создать в Jira-проекте " + (inputs.jiraProjectKey ?? "")
+          + " эпик и " + String(steps.review.output.accumulator.plan.workItems.length) + " задач(и)"
+          + (inputs.handoff === "jira_issues" ? "" : inputs.handoff === "jira_issues_and_plan" ? " с техническими планами" : ", планы и затем разработку")
+          + "?\n\n" + steps.review.output.accumulator.plan.workItems.map((item, index) => String(index + 1) + ". " + item.title + " (" + item.repository + ")").join("\n")
+          + "\n\nОтветь «да», чтобы создать всё перечисленное, или «нет», чтобы закончить без задач. Выбрать часть задач нельзя: любой другой ответ отменяет передачу.", 9000, "…")}]}
+
+  handoff_go:
+    report: internal
+    with:
+      feedback: ${steps.handoff_confirm.output}
+    code: &affirmative |
+      const answer = inputs.feedback === null ? undefined : inputs.feedback.answers[0];
+      const response = answer === undefined ? null : answer.response;
+      const raw = response !== null && typeof response === "object" && !Array.isArray(response)
+        ? response["reply"]
+        : null;
+      const reply = typeof raw === "string" ? raw.trim().toLowerCase().replace(/ё/gu, "е").split(/[\s,.!;:]+/u).filter((part) => part !== "").join(" ") : "";
+      return ["да", "да создавай", "да запускай", "да давай", "подтверждаю", "ок", "ok", "yes"].includes(reply);
+    outputSchema:
+      type: boolean
+      description: True when the requester answered with a plain confirmation.
+
+  breakdown_request:
+    report: internal
+    when: ${steps.handoff_go.output}
+    with:
+      plan: ${steps.review.output.accumulator.plan}
+      project: ${requirePresent(inputs.jiraProjectKey, "A Jira handoff requires jiraProjectKey.")}
+      title: ${locals.page_title}
+    code: |
+      const plan = inputs.plan;
+      const analysis = "Анализ: " + plan.confluencePage.url + " (ревизия " + String(plan.revision) + ")";
+      const [first, ...rest] = plan.workItems.map((item) => {
+        const sections = [
+          {title: "Шаги", lines: item.steps},
+          {title: "Критерии приёмки", lines: item.acceptanceCriteria.map((criterion) =>
+            criterion.verification === null ? criterion.description : criterion.description + " (проверка: " + criterion.verification + ")")},
+          {title: "Требования", lines: item.requirements},
+          {title: "Ограничения", lines: item.constraints},
+          {title: "Зависит от", lines: item.dependsOnIndices.map((dependency) => plan.workItems[dependency]?.title ?? "")},
+        ];
+        const description = [
+          item.description,
+          ...sections.flatMap((section) => section.lines.length === 0
+            ? []
+            : ["", section.title + ":", ...section.lines.map((line, position) => String(position + 1) + ". " + line)]),
+          "",
+          "Репозиторий: " + item.repository,
+          analysis,
+        ].join("\n");
+        return {
+          summary: item.title.length > 250 ? item.title.substring(0, 249) + "…" : item.title,
+          description: truncateUtf8(description, 100000, "…"),
+          issueType: "Task",
+        };
+      });
+      return {
+        project: inputs.project,
+        labels: ["sprout-task-analysis"],
+        epic: {
+          summary: truncateUtf8(inputs.title, 250, "…"),
+          description: truncateUtf8(plan.summary + "\n\n" + analysis, 100000, "…"),
+          issueType: "Epic",
+        },
+        issues: [requirePresent(first, "An approved plan has at least one work item."), ...rest],
+        links: plan.workItems.flatMap((item, index) => item.dependsOnIndices.map((dependency) => ({blocker: dependency, blocked: index}))),
+        linkType: "Blocks",
+      };
+    outputSchema:
+      $ref: sprout://tools/create_jira_work_breakdown/input
+
+  breakdown:
+    tool: create_jira_work_breakdown
+    when: ${steps.breakdown_request.output !== null}
+    approval: inherited
+    onFailure: return
+    with: ${requirePresent(steps.breakdown_request.output, "The work breakdown request is missing.")}
+
+  created:
+    report: internal
+    when: ${steps.breakdown.output !== null}
+    with:
+      plan: ${steps.review.output.accumulator.plan}
+      breakdown: ${requirePresent(steps.breakdown.output, "The work breakdown is missing.")}
+      sources: ${inputs.sources}
+    code: |
+      const plan = inputs.plan;
+      const keys = plan.workItems.map((_, index) => {
+        const entry = inputs.breakdown.issues.find((candidate) => candidate.index === index);
+        return entry === undefined ? {key: null, url: null} : {key: entry.key, url: entry.url};
+      });
+      const depths = plan.workItems.map(() => 0);
+      for (let round = 0; round < plan.workItems.length; round += 1) {
+        plan.workItems.forEach((item, index) => {
+          depths[index] = Math.max(0, ...item.dependsOnIndices.map((dependency) => (depths[dependency] ?? 0) + 1));
+        });
+      }
+      const order = sortBy(plan.workItems.map((_, index) => index), (index) => (depths[index] ?? 0) * 100 + index);
+      const notes = truncateUtf8([
+        "Задача создана из анализа " + plan.confluencePage.url + " (ревизия " + String(plan.revision) + ").",
+        ...plan.decisions.map((decision) => decision.question + " — " + decision.decision + " (" + decision.rationale + ")"),
+      ].join("\n"), 4000, "…");
+      const issues = order.map((index) => ({
+        workItemIndex: index,
+        title: plan.workItems[index]?.title ?? "",
+        repository: plan.workItems[index]?.repository ?? "",
+        issueKey: keys[index]?.key ?? null,
+        url: keys[index]?.url ?? null,
+      }));
+      return {
+        issues,
+        planRequests: issues
+          .filter((issue) => issue.issueKey !== null)
+          .map((issue) => ({
+            issueKey: issue.issueKey ?? "",
+            repository: issue.repository,
+            baseRef: inputs.sources.flatMap((source) =>
+              source.kind === "gitlab" && source.repository === issue.repository ? [source.baseRef] : [])[0] ?? null,
+            clarificationNotes: notes,
+            blockedBy: (plan.workItems[issue.workItemIndex]?.dependsOnIndices ?? []).map((dependency) => keys[dependency]?.key ?? "#" + String(dependency + 1)),
+          })),
+      };
+    outputSchema:
+      type: object
+      additionalProperties: false
+      required: [issues, planRequests]
+      properties:
+        issues:
+          type: array
+          maxItems: 32
+          description: Work items in dependency order with their created issues.
+          items:
+            type: object
+            additionalProperties: false
+            required: [workItemIndex, title, repository, issueKey, url]
+            properties:
+              workItemIndex:
+                type: integer
+                minimum: 0
+                description: Zero-based index of the work item.
+              title:
+                type: string
+                description: Title of the work item.
+              repository:
+                type: string
+                description: Repository the work item lands in.
+              issueKey:
+                anyOf: [{type: string}, {type: 'null'}]
+                description: Key of the created issue, or null.
+              url:
+                anyOf: [{type: string}, {type: 'null'}]
+                description: Browse link of the created issue, or null.
+        planRequests:
+          type: array
+          maxItems: 32
+          description: jira-plan-task inputs per created issue, in dependency order.
+          items:
+            type: object
+            additionalProperties: false
+            required: [issueKey, repository, baseRef, clarificationNotes, blockedBy]
+            properties:
+              issueKey:
+                type: string
+                minLength: 1
+                maxLength: 255
+                description: Created issue to plan.
+              repository:
+                type: string
+                minLength: 1
+                maxLength: 1024
+                description: Repository of the work item.
+              baseRef:
+                anyOf: [{type: string, minLength: 1, maxLength: 512}, {type: 'null'}]
+                description: Branch named for that repository in the sources, or null.
+              clarificationNotes:
+                type: string
+                maxLength: 4000
+                description: Interview decisions and the analysis link.
+              blockedBy:
+                type: array
+                maxItems: 32
+                description: Issue keys (or work-item numbers when not created) the work item depends on.
+                items:
+                  type: string
+                  description: One blocker.
+
+  plans:
+    when: >-
+      ${(inputs.handoff === "jira_issues_and_plan" || inputs.handoff === "jira_issues_and_develop")
+        && (steps.created.output?.planRequests ?? []).length > 0}
+    forEach:
+      items: ${steps.created.output?.planRequests ?? []}
+      key: ${item.issueKey}
+      maxItems: 32
+      maxConcurrency: 2
+      execution: persistedChild
+      workflow: jira-plan-task
+      onFailure: retainCompleted
+      with:
+        issueKey: ${item.issueKey}
+        repository: ${item.repository}
+        baseRef: ${item.baseRef}
+        clarificationNotes: ${item.clarificationNotes}
+
+  develop_requests:
+    report: internal
+    when: ${inputs.handoff === "jira_issues_and_develop" && steps.plans.output !== null}
+    with:
+      requests: ${steps.created.output?.planRequests ?? []}
+      plans: ${steps.plans.output?.completed ?? []}
+    code: |
+      const planned = inputs.requests.filter((request) => inputs.plans.some((entry) =>
+        String(entry.key) === request.issueKey && entry.output.status === "published"));
+      return {
+        run: planned
+          .filter((request) => request.blockedBy.length === 0)
+          .map((request) => ({issueKey: request.issueKey, repository: request.repository, baseRef: request.baseRef})),
+        deferred: planned
+          .filter((request) => request.blockedBy.length > 0)
+          .map((request) => ({issueKey: request.issueKey, blockedBy: request.blockedBy})),
+      };
+    outputSchema:
+      type: object
+      additionalProperties: false
+      required: [run, deferred]
+      properties:
+        run:
+          type: array
+          maxItems: 32
+          description: Planned issues that depend on nothing, to develop now in order.
+          items:
+            type: object
+            additionalProperties: false
+            required: [issueKey, repository, baseRef]
+            properties:
+              issueKey:
+                type: string
+                minLength: 1
+                maxLength: 255
+                description: Issue to develop.
+              repository:
+                type: string
+                minLength: 1
+                maxLength: 1024
+                description: Repository of the work item.
+              baseRef:
+                anyOf: [{type: string, minLength: 1, maxLength: 512}, {type: 'null'}]
+                description: Branch named for that repository in the sources, or null.
+        deferred:
+          type: array
+          maxItems: 32
+          description: >-
+            Planned issues left for later because they depend on other issues,
+            whose merge requests have to merge first.
+          items:
+            type: object
+            additionalProperties: false
+            required: [issueKey, blockedBy]
+            properties:
+              issueKey:
+                type: string
+                minLength: 1
+                maxLength: 255
+                description: Deferred issue.
+              blockedBy:
+                type: array
+                maxItems: 32
+                description: Issues to merge first.
+                items:
+                  type: string
+                  description: One blocker.
+
+  develop_confirm:
+    when: ${(steps.develop_requests.output?.run ?? []).length > 0}
+    questionSet:
+      mode: reply
+      idempotencyKey:
+        analysis: ${steps.published_plan.output.id}
+        confirm: develop
+      policy: first
+      timeoutMs: 86400000
+      onTimeout: return
+      questions: >-
+        ${[{id: "reply", prompt: truncateUtf8("Планы готовы. Запустить разработку задач без зависимостей, по одной?\n\n"
+          + (steps.develop_requests.output?.run ?? []).map((request, index) => String(index + 1) + ". " + request.issueKey + " (" + request.repository + ")").join("\n")
+          + ((steps.develop_requests.output?.deferred ?? []).length === 0 ? "" : "\n\nЗависимые задачи ("
+            + (steps.develop_requests.output?.deferred ?? []).map((request) => request.issueKey + " ← " + request.blockedBy.join(", ")).join("; ")
+            + ") запусти через jira-develop после мержа блокеров.")
+          + "\n\nОтветь «да», чтобы запустить, или «нет», чтобы остановиться на планах. Любой другой ответ тоже отменяет запуск.", 9000, "…")}]}
+
+  develop_go:
+    report: internal
+    with:
+      feedback: ${steps.develop_confirm.output}
+    code: *affirmative
+    outputSchema:
+      type: boolean
+      description: True when the requester answered with a plain confirmation.
+
+  develop:
+    when: ${steps.develop_go.output}
+    forEach:
+      items: ${steps.develop_requests.output?.run ?? []}
+      key: ${item.issueKey}
+      maxItems: 32
+      maxConcurrency: 1
+      ordering: input
+      execution: persistedChild
+      workflow: jira-develop
+      onFailure: retainCompleted
+      with:
+        issueKey: ${item.issueKey}
+        repository: ${item.repository}
+        baseRef: ${item.baseRef}
+
+  handoff_result:
+    report: internal
+    with:
+      mode: ${inputs.handoff}
+      approved: ${locals.approved}
+      confirmed: ${steps.handoff_go.output}
+      breakdown: ${steps.breakdown.output}
+      created: ${steps.created.output}
+      plans: ${steps.plans.output}
+      developConfirmed: ${steps.develop_go.output}
+      developments: ${steps.develop.output}
+      deferred: ${steps.develop_requests.output?.deferred ?? []}
+    code: |
+      const plans = inputs.plans === null ? [] : [
+        ...inputs.plans.completed.map((entry) => ({issueKey: String(entry.key), status: entry.output.status})),
+        ...inputs.plans.missingKeys.map((key) => ({issueKey: String(key), status: null})),
+      ];
+      const runs = inputs.developments === null ? [] : [
+        ...inputs.developments.completed.map((entry) => ({issueKey: String(entry.key), status: entry.output.status})),
+        ...inputs.developments.missingKeys.map((key) => ({issueKey: String(key), status: null})),
+      ];
+      const developments = [
+        ...runs,
+        ...inputs.deferred.map((request) => ({issueKey: request.issueKey, status: "deferred"})),
+      ];
+      const epic = inputs.breakdown === null || inputs.breakdown.epic === null || inputs.breakdown.epic.key === null
+        ? null
+        : {key: inputs.breakdown.epic.key, url: inputs.breakdown.epic.url};
+      const issues = inputs.confirmed && inputs.created !== null ? inputs.created.issues : [];
+      const linksMissing = inputs.breakdown === null ? 0 : inputs.breakdown.links.filter((link) => !link.linked).length;
+      const status = inputs.mode === "none"
+        ? "none"
+        : !inputs.approved
+          ? "not_approved"
+          : !inputs.confirmed
+            ? "declined"
+            : inputs.breakdown === null
+              || epic === null
+              || issues.some((issue) => issue.issueKey === null)
+              || linksMissing > 0
+              || (inputs.mode !== "jira_issues" && plans.some((plan) => plan.status !== "published"))
+              || (inputs.mode === "jira_issues_and_develop" && inputs.developConfirmed && runs.some((run) => run.status !== "developed"))
+              ? "partial"
+              : "completed";
+      return {mode: inputs.mode, status, epic, issues, plans, developments};
+    outputSchema:
+      type: object
+      additionalProperties: false
+      required: [mode, status, epic, issues, plans, developments]
+      properties:
+        mode:
+          enum: [none, jira_issues, jira_issues_and_plan, jira_issues_and_develop]
+          description: The handoff the requester asked for.
+        status:
+          enum: [none, not_approved, declined, completed, partial]
+          description: What the handoff achieved.
+        epic:
+          anyOf:
+            - type: object
+              additionalProperties: false
+              required: [key, url]
+              properties:
+                key:
+                  anyOf: [{type: string}, {type: 'null'}]
+                  description: Key of the created epic, or null.
+                url:
+                  anyOf: [{type: string}, {type: 'null'}]
+                  description: Browse link of the epic, or null.
+            - type: 'null'
+          description: The created epic, or null.
+        issues:
+          type: array
+          maxItems: 32
+          description: Work items with their created issues.
+          items:
+            type: object
+            additionalProperties: false
+            required: [workItemIndex, title, repository, issueKey, url]
+            properties:
+              workItemIndex:
+                type: integer
+                minimum: 0
+                description: Zero-based index of the work item.
+              title:
+                type: string
+                description: Title of the work item.
+              repository:
+                type: string
+                description: Repository the work item lands in.
+              issueKey:
+                anyOf: [{type: string}, {type: 'null'}]
+                description: Key of the created issue, or null.
+              url:
+                anyOf: [{type: string}, {type: 'null'}]
+                description: Browse link of the created issue, or null.
+        plans:
+          type: array
+          maxItems: 32
+          description: jira-plan-task result per issue.
+          items:
+            type: object
+            additionalProperties: false
+            required: [issueKey, status]
+            properties:
+              issueKey:
+                type: string
+                description: The planned issue.
+              status:
+                anyOf: [{type: string}, {type: 'null'}]
+                description: Status returned by jira-plan-task, or null when the run failed.
+        developments:
+          type: array
+          maxItems: 32
+          description: jira-develop result per issue.
+          items:
+            type: object
+            additionalProperties: false
+            required: [issueKey, status]
+            properties:
+              issueKey:
+                type: string
+                description: The developed issue.
+              status:
+                anyOf: [{type: string}, {type: 'null'}]
+                description: Status returned by jira-develop, deferred when the issue waits for its blockers to merge, or null when the run failed.
+
+returns:
+  status:
+    select:
+      - when: ${steps.review.output.accumulator.status === "approved"}
+        value: approved
+      - when: ${steps.review.output.accumulator.status === "aborted"}
+        value: aborted
+      - value: not_approved
+  plan: ${steps.review.output.accumulator.plan}
+  pageUrl: ${steps.review.output.accumulator.plan.confluencePage.url}
+  revisions: ${steps.review.output.accumulator.changelog}
+  handoff: ${steps.handoff_result.output}

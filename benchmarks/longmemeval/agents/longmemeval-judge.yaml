@@ -1,0 +1,10 @@
+schemaVersion: 2
+name: longmemeval-judge
+identity:
+  description: Strict LongMemEval answer judge used only by the Sprout benchmark
+llm:
+  profile: smart
+  reasoningEffort: high
+runtime:
+  mode: direct
+tools: []

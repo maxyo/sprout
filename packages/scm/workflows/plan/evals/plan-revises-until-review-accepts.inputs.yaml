@@ -1,0 +1,45 @@
+# Two acceptance criteria, one of them about an observable rejection that a
+# planner is likely to leave untested on the first pass. `review: always` forces
+# the gate, and `review-plan` refuses a plan whose criteria are not covered by
+# both an implementation step and a test case — which is the refusal this case
+# exists to see answered.
+task:
+  key: 'eval:plan-revises-until-review-accepts'
+  title: Reject reservations for blocked customers
+  description: >-
+    ReserveInventory must stop creating reservations for customers the inventory
+    service reports as blocked. The rejection has to be observable to the
+    caller rather than silently returning an empty reservation. Keep
+    InventoryClient injected rather than constructing it inside the service.
+  target: null
+  acceptanceCriteria:
+    - id: 2f1c6d84-9a35-4be7-8d02-71c4e9a5b360
+      description: >-
+        A reservation request for a customer the inventory service reports as
+        blocked does not create a reservation.
+      verification: Reserve for a blocked customer and confirm no reservation is persisted.
+    - id: 7b40e2a1-5c68-4f39-9ad5-3e81c07b4d92
+      description: >-
+        The caller can tell a blocked-customer rejection apart from an
+        out-of-stock rejection.
+      verification: Reserve for a blocked customer and confirm the rejection names the reason.
+  requirements:
+    - id: 4d9a8f27-3b51-4c06-8e7f-2a6b5d0c9138
+      text: Keep InventoryClient injected rather than constructing it inside the service.
+  constraints:
+    - id: 9c3e7b60-1d42-4a85-b0f9-6e2a48d75c13
+      text: Do not change the persistence schema.
+  decisions: []
+  dependencies: []
+  references: []
+  artifacts: []
+  openQuestions: []
+repository: '{{projectPath}}'
+baseRef: main
+documents: []
+notes: ''
+repositoryContext:
+  related: []
+  gaps: []
+researchDepth: standard
+review: always

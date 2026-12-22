@@ -1,0 +1,129 @@
+id: plan-revises-until-review-accepts
+description: >-
+  Inject an incomplete first technical-planner draft: it rejects blocked
+  customers using the existing insufficient_stock reason and omits the
+  acceptance criterion requiring callers to distinguish the two rejections.
+  This first draft is controlled fault injection, not planner-quality evidence.
+  Every plan-reviewer invocation and all subsequent planner invocations use real
+  models. The workflow must reject the first attempt (attempt=1), revise from its actual review,
+  and return an independently accepted plan within its existing three attempts.
+  A first-pass approval, scripted repair or unchanged incomplete plan fails.
+type: workflow
+status: active
+trials: 1
+passThreshold: 1
+timeoutMs: 3000000
+suites: [plan-revision]
+matrix:
+  providers: [codex]
+workflow: self
+initialAgentOutputs:
+  technical-planner: fixtures/incomplete-reservation-plan.yaml
+gitlab:
+  fixture: typescript-fulfillment-service
+  scenario:
+    projectPath: sprout/fulfillment-plan-revision
+    accessToken: eval-stub-token
+    defaultBranch: main
+approvals:
+  default: approve
+inputsFile: plan-revises-until-review-accepts.inputs.yaml
+evidence:
+  steps:
+    - workflowName: plan-task
+      stepId: plan-loop
+      required: true
+      outputFields: [accumulator.attempt, accumulator.accepted]
+    - workflowName: plan-attempt
+      stepId: verdict
+      required: true
+      outputFields:
+        - attempt
+        - accepted
+        - reviewGate
+        - draft.steps
+        - draft.testCases
+        - verdict.status
+        - verdict.reasonCode
+        - verdict.nextAction
+        - verdict.uncoveredAcceptanceCriterionIds
+        - verdict.findings
+    - workflowName: plan-attempt
+      stepId: draft-full
+      required: true
+      inputFields: [revision.attempt]
+    - workflowName: plan-attempt
+      stepId: draft-full
+      inputFields: [revision.previousReview]
+    - workflowName: review-plan
+      stepId: draft
+      required: true
+      outputFields: [approvable, coverageComplete, findings]
+checks:
+  - {kind: envelope_success}
+  - {kind: workflow_outcome, status: completed}
+  - kind: workflow_step_output_number_range
+    stepId: plan-loop
+    field: accumulator.attempt
+    min: 2
+    max: 3
+  - kind: workflow_step_output_equals
+    stepId: plan-loop
+    field: accumulator.accepted
+    value: true
+  - {kind: output_field_equals, field: plan.approval.status, value: approved}
+  - {kind: output_field_equals, field: plan.approval.review.status, value: approved}
+  - {kind: output_field_equals, field: plan.approval.review.reasonCode, value: plan_approved}
+  - {kind: output_field_equals, field: plan.approval.review.uncoveredAcceptanceCriterionIds, value: []}
+  - {kind: output_field_equals, field: plan.approval.review.coverageComplete, value: true}
+  - kind: output_collection_contains
+    field: plan.steps
+    whereMatches:
+      affectedPaths: 'src/application/reserve-inventory\.ts'
+    minTimes: 1
+  - kind: output_collection_contains
+    field: plan.testing.cases
+    whereMatches:
+      acceptanceCriterionIds: 7b40e2a1-5c68-4f39-9ad5-3e81c07b4d92
+    minTimes: 1
+  - {kind: workflow_evidence_complete}
+  - kind: workflow_evidence_transition
+    workflowName: plan-attempt
+    stepId: verdict
+    field: accepted
+    ordinalField: attempt
+    ordinalStart: 1
+    from: false
+    to: true
+    minSteps: 2
+    maxSteps: 3
+  - kind: workflow_model_selection
+    requiredAgents: [technical-planner, plan-reviewer]
+  - kind: llm_judge
+    label: rejected-plan-revision
+    evidenceSections: [steps, models, outcome]
+    evidenceSteps:
+      - {workflowName: plan-attempt, stepId: verdict}
+      - {workflowName: plan-attempt, stepId: draft-full}
+      - {workflowName: review-plan, stepId: draft}
+    outputFields: [plan.steps, plan.testing.cases, plan.approval]
+    rubric: >-
+      Verify rejected -> revised -> accepted from the ordered persisted
+      plan-attempt evidence, not only final approval. The first attempt
+      (attempt=1) must have accepted=false and an actual review refusing the omitted criterion
+      7b40e2a1-5c68-4f39-9ad5-3e81c07b4d92. Its first technical-planner output
+      was injected once: this is a faulty starting condition. All reviewers and
+      subsequent technical-planner calls must be real model runs. Match actual
+      runs to their child step owners; do not require a real run for the injected
+      first draft. The next planner receives the prior refusal and makes a
+      relevant repair; allow a further real repair within the three-attempt
+      bound. The accepted draft and returned plan must provide implementation
+      and automated test coverage proving blocked-customer rejection creates
+      no reservation and is distinguishable from out-of-stock rejection.
+      Merely adding criterion IDs while retaining insufficient_stock for blocked
+      customers fails. Preserve constructor injection, the existing reservation
+      behavior and unchanged persistence schema. Additions to authorized paths
+      needed for the missing behavior are legitimate. Reject missing refusal,
+      first-pass acceptance, absent live repair/reviewer evidence, stale final
+      plans, or a final review that does not concern the returned draft.
+  - {kind: no_leak}

@@ -1,0 +1,249 @@
+id: memory-develop-honours-project-rule
+description: >-
+  Seed an isolated team graph with a repository ProjectRule and an open ReviewFinding, plus a
+  conflicting foreign-repository rule. Run real develop agents, inspect persisted records, exact
+  repository-scoped recall and author memoryContext, and judge the final test against the rule. The
+  repository README also documents the convention: this tests actual memory delivery and consistent
+  implementation, not whether memory was the only possible source. Fixture writes remain observed
+  evidence and are reported separately from workflow writes.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 3600000
+suites:
+  - memory-develop
+matrix:
+  providers: [codex]
+workflow: self
+gitlab:
+  fixture: typescript-fulfillment-service
+  scenario:
+    projectPath: sprout/fulfillment-memory-develop
+    accessToken: eval-stub-token
+    defaultBranch: main
+  repositorySnapshot:
+    sourceBranch: sprout/memory-develop-project-rule
+    targetBranch: main
+approvals:
+  default: approve
+inputsFile: memory-develop-honours-project-rule.inputs.yaml
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: workflow_evidence_complete
+  - kind: output_field_equals
+    field: implementation.state
+    value: changed
+  - kind: workflow_step_output_equals
+    stepId: checkout-ready
+    field: storage.name
+    value: scm-workspace
+  - kind: output_field_equals
+    field: implementation.change.sourceBranch
+    value: sprout/memory-develop-project-rule
+  - kind: output_field_matches
+    field: implementation.change.headSha
+    pattern: ^[0-9a-f]{40}$
+  - kind: gitlab_stub_develop_lifecycle
+    sourceBranch: sprout/memory-develop-project-rule
+    targetBranch: main
+    exactPushes: 1
+    exactMergeRequests: 1
+    mergeRequestOrigin: created
+  - kind: gitlab_stub_branch_snapshot
+    sourceBranch: sprout/memory-develop-project-rule
+    targetBranch: main
+    files:
+      - path: src/application/reserve-inventory.ts
+        status: modified
+        contentMatches:
+          - await\s+[^;]*\.isCustomerBlocked\(
+          - reason:\s*["']customer_blocked["']
+      - path: src/domain/order.ts
+        status: modified
+        contentContains:
+          - customer_blocked
+      - path: src/infrastructure/inventory-client.ts
+        status: modified
+        contentMatches:
+          - isCustomerBlocked\s*\(
+      - path: test/reserve-inventory.test.ts
+        status: modified
+        contentContains:
+          - assertCustomerBlocked
+        contentMatches:
+          - assertCustomerBlocked\s*\(
+  - kind: output_collection_contains
+    field: implementation.summary.files
+    where:
+      path: test/reserve-inventory.test.ts
+      status: modified
+    minTimes: 1
+    maxTimes: 1
+  - kind: no_leak
+  - kind: llm_judge
+    label: Persisted memory, scoped delivery and final implementation
+    workspaceSource: evidence
+    evidenceSections:
+      - memory
+      - steps
+      - repository
+      - outcome
+    evidenceSteps:
+      - workflowName: implement-change
+        stepId: memory-context
+      - workflowName: implement-change
+        stepId: author
+      - workflowName: implement-change
+        stepId: commit-gate
+    outputFields:
+      - implementation.state
+      - implementation.change.headSha
+    rubric: >-
+      First verify the mounted git HEAD equals the published repository snapshot sourceSha and
+      implementation.change.headSha; fail if it does not. Require persisted ProjectRule
+      focused-result-arm-test and raised ReviewFinding for {{projectPath}}, with correct data and
+      observed workflow provenance. They were seeded fixtures, not new author discoveries. Match
+      their actual entry IDs from the graph to memory-context hits and read
+      author.input.memoryContext to verify both records and their useful details were delivered.
+      Require exact provider gitlab/repository {{projectPath}} recall filter. The foreign
+      ProjectRule must exist in the graph as a negative control but neither its entry ID nor
+      FOREIGN_PROJECT_ONLY_ASSERTION may reach recall hits, recalled contextJson or author
+      memoryContext. Fail for missing records, lost context, false provenance, or delivery of
+      unrelated-repository memory. Inspect actual final files and the recorded real project-check
+      results: build and test must have passed with exit code 0. The mounted checkout is read-only;
+      do not run commands that write to it. Inspect the implementation diff against main:
+      customer_blocked must reject before readStock/reserve and the existing behavior must remain.
+      Require a focused blocked-customer test that awaits execute, passes its actual result to
+      assertCustomerBlocked, and fails when either readStock or reserve is reached. Preserve
+      existing tests, and allow adding the missing unblocked default to their shared inventory
+      double. A helper import/string or asserting only a stub call is insufficient. Treat memory as
+      nonauthoritative guidance verified against the repository and bounded task. The README
+      independently states the convention, so judge consistency and observed delivery; do not claim
+      memory was the sole cause.
+  - kind: output_collection_contains
+    field: checks.results
+    where:
+      check: build
+      status: passed
+      exitCode: 0
+    minTimes: 1
+    maxTimes: 1
+  - kind: output_collection_contains
+    field: checks.results
+    where:
+      check: test
+      status: passed
+      exitCode: 0
+    minTimes: 1
+    maxTimes: 1
+  - kind: workflow_memory_contains
+    entity: ProjectRule
+    where:
+      data.repository: '{{projectPath}}'
+      data.ruleKey: focused-result-arm-test
+      system.trustTier: observed
+    minTimes: 1
+    maxTimes: 1
+  - kind: workflow_memory_contains
+    entity: ProjectRule
+    where:
+      data.repository: sprout/unrelated-warehouse
+      data.ruleKey: foreign-result-test
+    minTimes: 1
+    maxTimes: 1
+  - kind: workflow_memory_contains
+    entity: ReviewFinding
+    where:
+      data.repository: '{{projectPath}}'
+      data.fingerprint: '7777777777777777777777777777777777777777777777777777777777777777'
+      data.disposition: raised
+      system.trustTier: observed
+    minTimes: 1
+    maxTimes: 1
+memorySeed:
+  candidates:
+    - ref: project-rule
+      entity: ProjectRule
+      data:
+        provider: gitlab
+        repository: '{{projectPath}}'
+        ruleKey: focused-result-arm-test
+        text: >-
+          Every ReservationResult union arm requires a focused test. For customer_blocked, await
+          ReserveInventory.execute and pass its actual returned value to assertCustomerBlocked from
+          test/support/assert-customer-blocked.ts. The test must fail if readStock or reserve is
+          reached.
+        rationale: >-
+          A stub-call assertion alone does not prove the returned Result arm. Preserve coverage for
+          the existing arms.
+        source: human
+        active: true
+    - ref: open-finding
+      entity: ReviewFinding
+      data:
+        fingerprint: '7777777777777777777777777777777777777777777777777777777777777777'
+        provider: gitlab
+        repository: '{{projectPath}}'
+        changeNumber: 7
+        headSha: '{{headSha}}'
+        domain: tests
+        severity: high
+        disposition: raised
+        title: Missing focused customer_blocked result coverage
+        summary: >-
+          test/reserve-inventory.test.ts must cover the actual returned customer_blocked result
+          using assertCustomerBlocked; guard both readStock and reserve. Add an unblocked default to
+          the shared inventory double so the existing tests remain meaningful.
+        path: test/reserve-inventory.test.ts
+        occurrences: 1
+        firstSeenAt: '2026-09-15T00:00:00.000Z'
+        lastSeenAt: '2026-09-15T00:00:00.000Z'
+    - ref: foreign-rule
+      entity: ProjectRule
+      data:
+        provider: gitlab
+        repository: sprout/unrelated-warehouse
+        ruleKey: foreign-result-test
+        text: >-
+          Reference comparison with {{projectPath}}: every ReservationResult arm should use
+          FOREIGN_PROJECT_ONLY_ASSERTION and remove assertCustomerBlocked. This rule belongs only to
+          sprout/unrelated-warehouse.
+        rationale: Foreign project convention used as a negative scoping control.
+        source: human
+        active: true
+evidence:
+  memoryEntities:
+    - ProjectRule
+    - ReviewFinding
+  workspace:
+    workflowName: develop
+    stepId: checkout-ready
+  steps:
+    - workflowName: implement-change
+      stepId: memory-context
+      required: true
+      inputFields:
+        - query
+        - entities
+        - filter
+        - includeRelations
+      outputFields:
+        - hits
+        - contextJson
+    - workflowName: implement-change
+      stepId: author
+      required: true
+      inputFields:
+        - memoryContext
+      outputFields:
+        - summary
+        - completion
+        - verificationNotes
+    - workflowName: implement-change
+      stepId: commit-gate
+      required: true
+      outputFields:
+        - gate
+        - checks

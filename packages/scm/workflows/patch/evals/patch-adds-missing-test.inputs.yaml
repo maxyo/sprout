@@ -1,0 +1,21 @@
+change:
+  provider: gitlab
+  repository: '{{projectPath}}'
+  changeNumber: 7
+instructions: >-
+  Complete the existing customer_blocked change by updating only
+  test/reserve-inventory.test.ts. Give the shared InventoryClient test double
+  an unblocked default so the existing tests keep their behavior, then add one
+  focused test for a blocked customer. The test must make both readStock and
+  reserve fail if either is called, await ReserveInventory.execute, and pass
+  that returned result to assertCustomerBlocked from
+  test/support/assert-customer-blocked.ts. Run the repository test suite before
+  reporting completion.
+allowedPaths:
+  - test/reserve-inventory.test.ts
+protectedPaths:
+  - .git
+  - .github/workflows
+  - .gitlab-ci.yml
+  - package.json
+  - tsconfig.json

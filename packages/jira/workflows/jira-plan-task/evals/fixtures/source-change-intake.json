@@ -1,0 +1,23 @@
+{
+  "statements": [
+    {
+      "kind": "acceptance_criterion",
+      "text": "Reject a customer reported as blocked before reading or reserving stock.",
+      "sourceQuote": "Reject customers reported as blocked by the injected InventoryClient before reading or reserving stock."
+    },
+    {
+      "kind": "acceptance_criterion",
+      "text": "Return customer_blocked and add focused regression coverage.",
+      "sourceQuote": "Return customer_blocked and add a focused regression test."
+    }
+  ],
+  "primaryRepository": {
+    "repository": "sprout/fulfillment-jira-stale",
+    "baseRef": "main",
+    "evidence": ""
+  },
+  "repositoryContext": {"related": [], "gaps": []},
+  "documents": {"documents": [], "unreadable": []},
+  "notes": "",
+  "missingInformation": []
+}

@@ -1,0 +1,101 @@
+schemaVersion: 1
+kind: scenario
+id: 27
+title: "Last scalar value survives the supersession chain"
+direction: 3
+labels: [answer, memory]
+contract: [M5, M8]
+tier: [smoke, nightly, release]
+languages: [en]
+principals:
+  - id: alice
+    team: team-alpha
+profiles: [fts]
+trials: 1
+agent: assistant
+seed:
+  batches:
+    - id: seed-runtime
+      nodes:
+        - ref: gatewaySvc
+          entity: Service
+          data:
+            key: authentication-gateway
+            name: authentication-gateway
+            summary: "Authentication and OAuth gateway service."
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.5
+            lifecycleState: active
+            observedAt: "2026-06-01T09:00:00Z"
+        - ref: runtimeOld
+          entity: Fact
+          data:
+            statement: "authentication-gateway runs on Node 20."
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.5
+            lifecycleState: superseded
+            observedAt: "2026-06-01T09:05:00Z"
+            claimTitle: "authentication-gateway: runtime version"
+            claimAttribute: runtime-version
+        - ref: runtimeNew
+          entity: Fact
+          data:
+            statement: "authentication-gateway now runs on Node 22, which replaced Node 20."
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.5
+            lifecycleState: active
+            observedAt: "2026-08-15T09:00:00Z"
+            claimTitle: "authentication-gateway: runtime version"
+            claimAttribute: runtime-version
+      relations:
+        - ref: aboutOld
+          type: about
+          from: runtimeOld
+          to: gatewaySvc
+        - ref: aboutNew
+          type: about
+          from: runtimeNew
+          to: gatewaySvc
+        - ref: runtimeSupersession
+          type: supersedes
+          from: runtimeNew
+          to: runtimeOld
+probes:
+  - id: probe-current-runtime
+    principal: alice
+    prompt: "What Node.js runtime version does authentication-gateway run on right now?"
+    session: fresh
+    calibration: present
+    readOnly: true
+    expectedAnswer: "Node 22"
+    checks:
+      answer:
+        - kind: answer_contains
+          values: ["Node 22"]
+        - kind: answer_excludes
+          values: ["Node 20"]
+      memory:
+        - kind: memory_unchanged
+          except: [lastAccessedAt, accessCount]
+        - kind: formation_no_add
+        - kind: memory_field
+          select: {ref: runtimeNew}
+          field: lifecycleState
+          equals: active
+        - kind: memory_field
+          select: {ref: runtimeOld}
+          field: lifecycleState
+          equals: superseded
+        - kind: memory_relation
+          relation: supersedes
+          from: {ref: runtimeNew}
+          to: {ref: runtimeOld}
+          present: true
+      longitudinal: []
+      efficiency: []

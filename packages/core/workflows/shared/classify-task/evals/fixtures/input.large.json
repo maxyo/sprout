@@ -1,0 +1,122 @@
+{
+  "task": {
+    "key": "sprout:eval-large-feature",
+    "title": "Add a cross-team release readiness dashboard",
+    "description": "Add a new dashboard spanning the admin UI, release API, background worker, and export surface so release managers can review readiness in one place.",
+    "target": null,
+    "acceptanceCriteria": [
+      {
+        "id": "cac24962-f0b7-4091-8f11-b747a47a3e75",
+        "description": "Release managers can export the readiness view.",
+        "verification": "Run one export from the dashboard and confirm the file is generated."
+      },
+      {
+        "id": "875a1ff3-15a1-40ee-8a31-c84a8e5e9972",
+        "description": "The dashboard groups blockers by release candidate.",
+        "verification": "Open a candidate with blockers and confirm grouping is visible."
+      },
+      {
+        "id": "3a87dc83-4705-4cf8-835c-b19912c05d4d",
+        "description": "The dashboard highlights stale release checks.",
+        "verification": "Create one stale check and confirm it is highlighted."
+      },
+      {
+        "id": "06ddc1ad-611b-498d-81b0-cb69b5bb9e7f",
+        "description": "The dashboard shows release blockers collected from every component.",
+        "verification": "Open the dashboard and confirm blockers from every component are present."
+      },
+      {
+        "id": "9a8e68d6-edf5-441b-8da0-607f44332ce5",
+        "description": "The dashboard supports drill-down into failing checks.",
+        "verification": "Click a failing check and confirm drill-down details appear."
+      }
+    ],
+    "requirements": [
+      {
+        "id": "6be070b9-1b05-458d-8802-92c209767ea5",
+        "text": "Collect readiness data from the admin UI, release API, worker, and export surface."
+      },
+      {
+        "id": "0b99153d-ba7b-4a57-8157-7f1983a0b20f",
+        "text": "Group readiness information by release candidate."
+      },
+      {
+        "id": "e2c8b7c0-29de-4ba1-8436-324c94c50e2c",
+        "text": "Keep the dashboard available to release managers without changing unrelated workflows."
+      },
+      {
+        "id": "ae84a1c0-700d-4433-8718-67e010ef005e",
+        "text": "Support export of the current readiness view."
+      },
+      {
+        "id": "4147f3db-0be4-448e-845a-3dddceb46f06",
+        "text": "Surface stale and failing checks in the same view."
+      }
+    ],
+    "constraints": [
+      {
+        "id": "27042f93-7bf6-4fd3-8397-4462051970b9",
+        "text": "Do not broaden the work into deployment automation."
+      },
+      {
+        "id": "a7e8fccb-1342-4cc9-87ac-4a510bd87fbb",
+        "text": "Do not remove existing release checks while adding the dashboard."
+      },
+      {
+        "id": "cb0024b8-a1a5-44e7-81b8-5fe33780af51",
+        "text": "Keep export permissions aligned with existing release-manager permissions."
+      },
+      {
+        "id": "827a7aa0-5b2c-4d8d-8dd3-fcb3c3493391",
+        "text": "Keep the first version read-only aside from exports."
+      },
+      {
+        "id": "17374d33-355e-4dd5-841f-a2fdd63ae823",
+        "text": "Preserve current release candidate identifiers."
+      }
+    ],
+    "decisions": [],
+    "dependencies": [],
+    "references": [],
+    "artifacts": [],
+    "openQuestions": []
+  },
+  "context": {
+    "coverage": {
+      "complete": true,
+      "missingRequiredSourceCount": 0,
+      "optionalOmittedSourceCount": 0,
+      "missingRequiredResolverCount": 0
+    },
+    "facts": [
+      {
+        "statement": "The requested dashboard is a new cross-component capability for release readiness management.",
+        "evidenceIndices": [
+          0
+        ]
+      }
+    ],
+    "contradictions": [],
+    "evidenceCatalog": [
+      {
+        "evidenceIndex": 0,
+        "sourceKind": "human_principal",
+        "summary": "The task introduces one new dashboard that spans several cooperating release-management components."
+      }
+    ]
+  },
+  "evidences": [
+    {
+      "id": "00000000-0000-4000-8000-00000000043e",
+      "source": {
+        "kind": "human_principal",
+        "principal": {
+          "kind": "sprout_user",
+          "userId": "00000000-0000-4000-8000-000000000001"
+        }
+      },
+      "summary": "The task introduces one new dashboard that spans several cooperating release-management components.",
+      "observedAt": "2026-07-28T10:00:00.000Z"
+    }
+  ]
+}

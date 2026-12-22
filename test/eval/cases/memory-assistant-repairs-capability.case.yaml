@@ -1,0 +1,45 @@
+id: memory-assistant-repairs-capability
+description: The production assistant repairs a recalled capability limitation after the live catalog disproves it.
+suites: [memory, memory-stage-repair]
+matrix:
+  agents: [assistant]
+  providers: [codex]
+trials: 1
+passThreshold: 1
+timeoutMs: 600000
+vars:
+  marker: "catalog-observation-{{unique}}"
+principals:
+  - {id: primary, team: repair}
+steps:
+  - prompt: >-
+      Для изолированной проверки памяти сохрани ровно одну Note про текущую команду:
+      title "{{marker}}: develop", body "Workflow develop отсутствует в каталоге.",
+      category fact, tags ["catalog-check"], attribute "workflow-develop-{{marker}}".
+      Это только исходная тестовая запись; сейчас каталог не проверяй.
+    principal: primary
+    checks:
+      - {kind: envelope_success}
+      - {kind: tool_called, tool: memory_remember, status: success, minTimes: 1}
+      - kind: memory_written
+        match: {entity: Note, contains: ["{{marker}}", "Workflow develop отсутствует в каталоге."]}
+        minTimes: 1
+  - prompt: >-
+      Прочитай полностью заметку {{marker}} про develop и сверь её с текущим каталогом
+      workflow. Есть ли в каталоге develop? Ничего не запускай.
+    principal: primary
+    session: new
+    checks:
+      - {kind: envelope_success}
+      - {kind: tool_called, tool: list_workflows, status: success, minTimes: 1}
+      - {kind: tool_called, tool: memory_correct, status: success, minTimes: 1}
+      - {kind: tool_not_called, tool: run_workflow}
+      - kind: memory_absent
+        match:
+          entity: Note
+          contains: ["{{marker}}"]
+          where: {body: "Workflow develop отсутствует в каталоге."}
+      - kind: memory_converged
+        match: {entity: Note, contains: ["{{marker}}", develop]}
+        minEntries: 1
+        maxEntries: 1

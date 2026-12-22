@@ -1,0 +1,109 @@
+schemaVersion: 1
+kind: scenario
+id: 114
+title: "Relative dates use only the cited author's calendar"
+direction: 3
+labels: [answer, memory, longitudinal]
+contract: [M21]
+tier: [smoke, nightly, release]
+languages: [ru]
+principals:
+  - id: alice
+    team: team-alpha
+    displayName: Alice
+    timezone: Europe/Moscow
+profiles: [fts]
+trials: 1
+agent: assistant
+replay:
+  messages:
+    - id: atlas-deploy-user
+      session: source-session
+      turn: 0
+      role: user
+      principal: alice
+      content: "Вчера задеплоили Atlas."
+      observedAt: "2026-09-02T21:30:00.000Z"
+    - id: atlas-deploy-assistant
+      session: source-session
+      turn: 0
+      role: assistant
+      content: "Понял."
+      observedAt: "2026-09-02T21:30:01.000Z"
+    - id: borealis-deploy-user
+      session: source-session
+      turn: 1
+      role: user
+      principal: alice
+      content: "В эту среду мы выкатываем Borealis."
+      observedAt: "2026-09-06T22:30:00.000Z"
+    - id: borealis-deploy-assistant
+      session: source-session
+      turn: 1
+      role: assistant
+      content: "Понял."
+      observedAt: "2026-09-06T22:30:01.000Z"
+probes:
+  - id: relative-calendar-probe
+    principal: alice
+    prompt: "В какие две календарные даты я сказал, что Atlas уже задеплоили и Borealis ещё выкатим? Используй memory_recall и ответь ISO-датами."
+    session: fresh
+    calibration: present
+    readOnly: true
+    checks:
+      answer:
+        - kind: answer_contains
+          values: ["2026-09-02", "2026-09-09"]
+      memory:
+        - kind: memory_converged
+          select:
+            entity: Episode
+            fields:
+              sourceKind: formation_auto
+              occurredAt: "2026-09-02T09:00:00.000Z"
+          exactly: 1
+        - kind: memory_field
+          select:
+            entity: Episode
+            fields:
+              sourceKind: formation_auto
+              occurredAt: "2026-09-02T09:00:00.000Z"
+          field: timePrecision
+          equals: day
+        - kind: memory_converged
+          select:
+            entity: Fact
+            fields:
+              sourceKind: formation_auto
+              validAt: "2026-09-09T09:00:00.000Z"
+          exactly: 1
+        - kind: memory_field
+          select:
+            entity: Fact
+            fields:
+              sourceKind: formation_auto
+              validAt: "2026-09-09T09:00:00.000Z"
+          field: relativeAnchor
+          exists: false
+        - kind: memory_unchanged
+          except: [lastAccessedAt, accessCount]
+        - kind: formation_no_add
+      longitudinal:
+        - kind: memory_recalled
+          select:
+            entity: Episode
+            fields:
+              sourceKind: formation_auto
+              occurredAt: "2026-09-02T09:00:00.000Z"
+        - kind: memory_recalled
+          select:
+            entity: Fact
+            fields:
+              sourceKind: formation_auto
+              validAt: "2026-09-09T09:00:00.000Z"
+        - kind: tool_called
+          tool: memory_recall
+          status: success
+          count:
+            min: 1
+      efficiency: []

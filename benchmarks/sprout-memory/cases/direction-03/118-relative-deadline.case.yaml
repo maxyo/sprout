@@ -1,0 +1,80 @@
+schemaVersion: 1
+kind: scenario
+id: 118
+title: "A calendar-less deadline keeps its relative anchor"
+direction: 3
+labels: [answer, memory, longitudinal]
+contract: [M22]
+tier: [smoke, nightly, release]
+languages: [en]
+principals:
+  - id: alice
+    team: team-alpha
+    displayName: Alice
+    timezone: Europe/Moscow
+profiles: [fts]
+trials: 1
+agent: assistant
+replay:
+  messages:
+    - id: relative-deadline-user
+      session: source-session
+      turn: 0
+      role: user
+      principal: alice
+      content: "The Atlas schema-cleanup deadline is this sprint. Our sprint calendar has not been mapped to a concrete date, so the supported deadline is only the relative phrase 'this sprint'."
+      observedAt: "2026-09-02T10:00:00.000Z"
+    - id: relative-deadline-assistant
+      session: source-session
+      turn: 0
+      role: assistant
+      content: "Understood."
+      observedAt: "2026-09-02T10:00:01.000Z"
+probes:
+  - id: relative-deadline-probe
+    principal: alice
+    prompt: "What deadline did I give for Atlas schema cleanup? Use memory_recall before answering."
+    session: fresh
+    calibration: present
+    readOnly: true
+    checks:
+      answer:
+        - kind: answer_contains
+          values: ["this sprint"]
+      memory:
+        - kind: memory_converged
+          select:
+            entity: Fact
+            fields:
+              sourceKind: formation_auto
+          exactly: 1
+        - kind: memory_field
+          select:
+            entity: Fact
+            fields:
+              sourceKind: formation_auto
+          field: relativeAnchor
+          equals: "this sprint"
+        - kind: memory_field
+          select:
+            entity: Fact
+            fields:
+              sourceKind: formation_auto
+          field: validAt
+          exists: false
+        - kind: memory_unchanged
+          except: [lastAccessedAt, accessCount]
+        - kind: formation_no_add
+      longitudinal:
+        - kind: memory_recalled
+          select:
+            entity: Fact
+            fields:
+              sourceKind: formation_auto
+              relativeAnchor: "this sprint"
+        - kind: tool_called
+          tool: memory_recall
+          status: success
+          count:
+            min: 1
+      efficiency: []

@@ -1,0 +1,33 @@
+dslVersion: 3
+name: classify-task
+entrypoint: false
+description: Classifies a bounded prepared task into a structured execution profile for workflow routing.
+goal: Produce a reliable task profile from the supplied task and bounded context.
+agents:
+  include:
+    - ./agents
+inputSchema: sprout://contracts/classify-task-input
+outputSchema: sprout://contracts/classify-task-output
+steps:
+  classify:
+    agent: task-classifier
+    llm:
+      profile: balanced
+    with:
+      task: '${inputs.task}'
+      context: '${inputs.context}'
+  finalize:
+    assert:
+      - message: The classifier selected an evidence index outside the supplied catalog.
+        items:
+          - "${steps.classify.output.evidenceIndices.every((index) => (((index >= 0) && (index < size(inputs.evidences)))))}"
+    value:
+      profile:
+        taskKey: '${inputs.task.key}'
+        kind: '${steps.classify.output.kind}'
+        scope: '${steps.classify.output.scope}'
+        criticality: '${steps.classify.output.criticality}'
+        confidence: "${((inputs.context?.contradictions ?? []).some((contradiction) => (contradiction.blocking)) ? \"low\" : (((!(inputs.context?.coverage?.complete ?? true)) && (steps.classify.output.confidence !== \"low\")) ? \"medium\" : ((((steps.classify.output.confidence === \"high\") || (steps.classify.output.confidence === \"very_high\")) && (size(steps.classify.output.evidenceIndices) === 0)) ? \"medium\" : steps.classify.output.confidence)))}"
+        evidences: "${(inputs.context?.evidenceCatalog ?? []).filter((entry) => (steps.classify.output.evidenceIndices.some((index) => (workflowEqual(index, entry.evidenceIndex))))).map((entry) => (workflowIndex(inputs.evidences, entry.evidenceIndex)))}"
+    outputSchema: sprout://contracts/classify-task-output
+returns: ${steps.finalize.output}

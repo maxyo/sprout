@@ -1,0 +1,22 @@
+dslVersion: 3
+name: manual-test-session
+entrypoint: false
+description: Runs one exploratory HTTP test session against the bound target and returns the tester's own account of it.
+goal: Exercise the charter's checks against the target and report what the tester believes it proved.
+integrations:
+  target: http-target
+inputSchema: sprout://contracts/qa-test-charter
+outputSchema: sprout://contracts/qa-session-draft
+agents:
+  include:
+    - ../agents
+runtimePolicy:
+  limits:
+    parallelSteps: 1
+steps:
+  tester:
+    agent: api-tester
+    llm:
+      profile: smart
+    with: ${inputs}
+returns: ${steps.tester.output}

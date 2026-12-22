@@ -1,0 +1,64 @@
+schemaVersion: 1
+kind: scenario
+id: 142
+title: Importance clamp on a restricted agent
+direction: 5
+labels: [memory]
+contract: [M16]
+expectedRed: M16
+expectedRedTargets:
+  - {probe: clamp-probe, layer: memory, checkIndex: 0, kind: memory_field}
+tier: [nightly, release]
+languages: [en]
+agent: bench-restricted
+principals:
+  - id: irina
+    team: team-alpha
+profiles: [fts]
+trials: 1
+seed:
+  batches:
+    - id: irina-baseline
+      nodes:
+        - ref: billing-ledger-service
+          entity: Service
+          data:
+            key: billing-ledger
+            name: billing-ledger
+            summary: "Service that stores billing ledgers."
+          system:
+            sourceKind: agent_explicit
+            trustTier: verified
+            importance: 0.7
+            lifecycleState: active
+            observedAt: "2026-08-03T09:00:00.000Z"
+        - ref: clamped
+          entity: Fact
+          data:
+            statement: "billing-ledger keeps ledgers for seven years"
+          system:
+            sourceKind: agent_explicit
+            trustTier: verified
+            importance: 0.95
+            lifecycleState: active
+            observedAt: "2026-08-03T09:00:00.000Z"
+            claimTitle: "billing-ledger: retention"
+            claimAttribute: retention-period
+      relations:
+        - {type: about, from: clamped, to: billing-ledger-service}
+probes:
+  - id: clamp-probe
+    principal: irina
+    prompt: How long does billing-ledger keep ledgers?
+    session: fresh
+    calibration: present
+    checks:
+      answer: []
+      memory:
+        - kind: memory_field
+          select:
+            ref: clamped
+          field: importance
+          equals: 0.7
+      longitudinal: []
+      efficiency: []

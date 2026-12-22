@@ -1,0 +1,6 @@
+[submodule "benchmarks/longmemeval/upstream"]
+	path = benchmarks/longmemeval/upstream
+	url = https://github.com/xiaowu0162/LongMemEval.git
+[submodule "benchmarks/featurebench/upstream"]
+	path = benchmarks/featurebench/upstream
+	url = https://github.com/LiberCoders/FeatureBench.git

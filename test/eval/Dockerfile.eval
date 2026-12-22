@@ -1,0 +1,116 @@
+ARG BASE_IMAGE=node:22-bookworm-slim
+ARG MCPLS_BUILDER_IMAGE=rust:1.88-alpine
+ARG DOCKER_CLI_IMAGE=docker:29.5.3-cli
+
+FROM ${DOCKER_CLI_IMAGE} AS docker-cli
+
+FROM ${MCPLS_BUILDER_IMAGE} AS mcpls-builder
+ARG MCPLS_VERSION=0.3.7
+ARG MCPLS_CARGO_REGISTRY_INDEX=
+RUN apk add --no-cache musl-dev \
+    && if [ -n "${MCPLS_CARGO_REGISTRY_INDEX}" ]; then export CARGO_REGISTRIES_CRATES_IO_INDEX="${MCPLS_CARGO_REGISTRY_INDEX}"; fi \
+    && cargo install --locked --version "${MCPLS_VERSION}" mcpls \
+    && mcpls --version
+
+FROM ${BASE_IMAGE} AS builder
+ARG EVAL_NPM_REGISTRY=https://registry.npmjs.org/
+WORKDIR /build
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 make g++ \
+    && rm -rf /var/lib/apt/lists/*
+COPY package*.json ./
+COPY packages ./packages
+RUN --mount=type=cache,target=/root/.npm NODE_OPTIONS=--dns-result-order=ipv4first \
+    npm ci --registry="${EVAL_NPM_REGISTRY}" \
+    --fetch-retries=5 --fetch-retry-mintimeout=20000 \
+    --fetch-retry-maxtimeout=120000 --fetch-timeout=300000 --maxsockets=4
+COPY tsconfig.json ./
+COPY scripts/package-modules ./scripts/package-modules
+COPY src ./src
+COPY test/eval/overlay/src ./test/eval/overlay/src
+RUN cp -R test/eval/overlay/src/. src/ \
+    && npm run build:server \
+    && npm prune --omit=dev \
+    && npm run workflow:packages:prepare-runtime
+
+FROM ${BASE_IMAGE}
+ARG BASE_IMAGE
+ARG EVAL_NPM_REGISTRY=https://registry.npmjs.org/
+LABEL from="${BASE_IMAGE}"
+LABEL variant="eval"
+
+COPY test/eval/certs/gitlab-stub-ca.crt /usr/local/share/ca-certificates/sprout-eval-gitlab-ca.crt
+ENV NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/sprout-eval-gitlab-ca.crt
+COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends bash ca-certificates curl git iproute2 openssl openssh-client passwd procps ripgrep \
+    && update-ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && docker --version
+
+ARG CODEX_NPM_PACKAGE=@openai/codex@0.164.0
+ARG CLAUDE_NPM_PACKAGE=@anthropic-ai/claude-code
+ARG CLAUDE_VERSION=2.1.310
+ARG CLAUDE_AGENT_SDK_VERSION=0.3.310
+ARG TYPESCRIPT_LSP_VERSION=7.0.2
+ENV NPM_CONFIG_GLOBALCONFIG=/etc/npmrc
+RUN --mount=type=cache,target=/root/.npm set -eux; \
+    printf 'registry=%s\n' "${EVAL_NPM_REGISTRY}" > /etc/npmrc; \
+    NODE_OPTIONS=--dns-result-order=ipv4first npm install -g --registry="${EVAL_NPM_REGISTRY}" \
+      --fetch-retries=5 --fetch-retry-mintimeout=20000 \
+      --fetch-retry-maxtimeout=120000 --fetch-timeout=300000 \
+      "${CODEX_NPM_PACKAGE}" "${CLAUDE_NPM_PACKAGE}@${CLAUDE_VERSION}" \
+      "typescript@${TYPESCRIPT_LSP_VERSION}"; \
+    NODE_OPTIONS=--dns-result-order=ipv4first npm install --registry="${EVAL_NPM_REGISTRY}" \
+      --prefix /usr/local/lib/sprout-claude-agent-sdk \
+      --omit=optional --omit=peer --no-package-lock \
+      --fetch-retries=5 --fetch-retry-mintimeout=20000 \
+      --fetch-retry-maxtimeout=120000 --fetch-timeout=300000 \
+      "@anthropic-ai/claude-agent-sdk@${CLAUDE_AGENT_SDK_VERSION}"; \
+    test -z "$(find /usr/local/lib/sprout-claude-agent-sdk/node_modules/@anthropic-ai \
+      -mindepth 1 -maxdepth 1 -type d -name 'claude-agent-sdk-*' -print -quit)"; \
+    node -e 'const p=require(process.argv[1]); if (p.version !== process.argv[2] || p.claudeCodeVersion !== process.argv[3]) process.exit(1)' \
+      /usr/local/lib/sprout-claude-agent-sdk/node_modules/@anthropic-ai/claude-agent-sdk/package.json \
+      "${CLAUDE_AGENT_SDK_VERSION}" "${CLAUDE_VERSION}"; \
+    NODE_PATH=/usr/local/lib/sprout-claude-agent-sdk/node_modules \
+      node -e 'const {createRequire}=require("node:module"); const {pathToFileURL}=require("node:url"); const entry=createRequire(process.cwd()+"/").resolve("@anthropic-ai/claude-agent-sdk"); import(pathToFileURL(entry).href).then((sdk)=>{if(typeof sdk.forkSession!=="function")process.exit(1)})'; \
+    node -e 'const s=require("fs").statSync(process.argv[1]).size; if (s < 50000000) process.exit(9)' \
+      "$(npm root -g)/@anthropic-ai/claude-code/bin/claude.exe"; \
+    chmod 644 /etc/npmrc
+
+COPY --from=mcpls-builder /usr/local/cargo/bin/mcpls /usr/local/bin/mcpls
+COPY docker/claude-rg-wrapper.sh /usr/local/bin/rg
+RUN test -x /usr/bin/rg \
+    && chmod +x /usr/local/bin/rg
+RUN install -d /tmp/sprout-codex-capability-schema \
+    && codex app-server generate-json-schema --experimental --out /tmp/sprout-codex-capability-schema \
+    && grep -R -F -q '"thread/fork"' /tmp/sprout-codex-capability-schema \
+    && rm -rf -- /tmp/sprout-codex-capability-schema
+
+WORKDIR /opt/sprout
+COPY test/eval/certs/. /opt/sprout/eval-certs/
+RUN chmod 600 /opt/sprout/eval-certs/gitlab-stub-ca.key
+COPY docker/docker-entrypoint.sh /opt/sprout/docker/docker-entrypoint.sh
+COPY docker/lib/worker-common.sh /opt/sprout/docker/lib/worker-common.sh
+COPY docker/codex-thread-fork.mjs /opt/sprout/docker/codex-thread-fork.mjs
+COPY docker/claude-session-fork.mjs /opt/sprout/docker/claude-session-fork.mjs
+COPY docker/mcp-stdio-bridge.mjs /opt/sprout/docker/mcp-stdio-bridge.mjs
+COPY docker/generate-mcpls-config.mjs /opt/sprout/docker/generate-mcpls-config.mjs
+COPY docker/generate-codex-config.mjs /opt/sprout/docker/generate-codex-config.mjs
+COPY docker/generate-claude-mcp-config.mjs /opt/sprout/docker/generate-claude-mcp-config.mjs
+RUN chmod +x /opt/sprout/docker/*.mjs /opt/sprout/docker/docker-entrypoint.sh
+COPY --from=builder /build/dist ./dist
+COPY --from=builder /build/node_modules ./node_modules
+COPY --from=builder /build/packages ./packages
+COPY --from=builder /build/package.json ./package.json
+COPY --from=builder /build/package-lock.json ./package-lock.json
+COPY agents ./agents
+COPY test/eval/overlay/agents/. ./agents/
+COPY test/eval/config.eval.json ./config.eval.json
+RUN if ! id -u node >/dev/null 2>&1; then groupadd -g 1000 node && useradd -m -u 1000 -g 1000 -s /bin/bash node; fi \
+    && mkdir -p /opt/sprout/data \
+    && chown node:node /opt/sprout/data
+ENV NODE_ENV=test
+ENV CONFIG_FILE=/opt/sprout/config.eval.json
+ENV PATH="/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+CMD ["node", "dist/main.js"]

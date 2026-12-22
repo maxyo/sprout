@@ -1,0 +1,18 @@
+schemaVersion: 2
+name: default
+identity:
+  description: Generic fallback agent for un-routed conversations
+  # Loader resolves task from the sibling default.md.
+llm:
+  profile: balanced
+runtime:
+  mode: direct
+tools:
+  - delegate_run
+  - list_workflows
+  - get_workflow_info
+  - run_workflow
+  - ask_user
+  - ask_user_form
+delegation:
+  delegable: false

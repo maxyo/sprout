@@ -1,0 +1,15 @@
+schemaVersion: 2
+name: "@sprout/database/database-master"
+identity:
+  description: Специалист по подключённым БД — проверка соединения, схема таблиц и ограниченные запросы данных.
+llm:
+  profile: balanced
+runtime:
+  mode: direct
+tools:
+  - database_ping
+  - database_inspect_schema
+  - database_query
+  - ask_user_form
+requiredIntegrations:
+  - database

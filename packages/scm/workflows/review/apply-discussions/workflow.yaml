@@ -1,0 +1,35 @@
+dslVersion: 3
+name: apply-review-discussion-batch
+entrypoint: false
+description: Applies at most twenty reviewed discussion decisions with durable mutation receipts.
+goal: Resolve or answer this batch only while the reviewed head is current.
+integrations: { source: gitlab }
+inputSchema: sprout://contracts/scm-discussion-batch-apply-input
+outputSchema: sprout://contracts/scm-discussion-batch-apply-output
+steps:
+  resolution:
+    tool: resolve_pull_request_thread
+    approval: inherited
+    onFailure: return
+    when: "${inputs.decisions.some((decision) => ((decision.decision === \"resolve\")))}"
+    with:
+      repository: ${inputs.repository}
+      pullRequestNumber: ${inputs.pullRequestNumber}
+      expectedHeadSha: ${inputs.expectedHeadSha}
+      threads: >-
+        ${requireNonEmpty(inputs.decisions.filter((decision) => ((decision.decision === "resolve"))).map((decision) => (({"discussionId": decision.discussionId, "resolved": true}))))}
+  replies:
+    tool: reply_pull_request_discussion
+    approval: inherited
+    onFailure: return
+    when: >-
+      ${(memberOf(steps.resolution.report.status, ["applied", "skipped"]) && inputs.decisions.some((decision) => ((decision.decision === "reply"))))}
+    with:
+      repository: ${inputs.repository}
+      pullRequestNumber: ${inputs.pullRequestNumber}
+      expectedHeadSha: ${inputs.expectedHeadSha}
+      replies: >-
+        ${requireNonEmpty(inputs.decisions.filter((decision) => ((decision.decision === "reply"))).map((decision) => (({"discussionId": decision.discussionId, "body": (decision.reply ?? decision.rationale)}))))}
+returns:
+  resolution: ${steps.resolution.report}
+  replies: ${steps.replies.report}

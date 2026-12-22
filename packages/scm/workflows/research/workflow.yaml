@@ -1,0 +1,111 @@
+dslVersion: 3
+name: research-repository
+description: Answers a list of questions about one repository by reading its code.
+goal: Turn questions about a repository into evidence-backed answers, or an honest statement that the code does not contain them.
+integrations:
+  source: gitlab
+assistantGuide:
+  summary: >-
+    Checks out one repository read-only and answers supplied questions from the code, citing the files each answer rests on.
+  useWhen:
+    - The user asks what a repository does, how something in it works, or where a behaviour lives.
+    - Planning a change needs facts about a repository other than the one being changed.
+    - The user asks to verify TypeScript LSP operations against a checked-out repository.
+  doNotUseWhen:
+    - The user wants a change implemented; run "develop" instead.
+    - The question is about runtime state, deployments or configuration not visible in the checkout.
+  sideEffects:
+    - Creates a workflow-owned read-only checkout of the repository.
+  launchConditions:
+    - A GitLab connection is available for the repository.
+    - The caller supplies at least one question.
+    - Pass `repository` as its GitLab path-with-namespace; extract that path from a credential-free GitLab URL.
+agents:
+  include:
+    - ./agents
+inputSchema: sprout://contracts/scm-research-repository-input
+outputSchema: sprout://contracts/scm-research-repository-output
+steps:
+  observe:
+    tool: observe_repository_revision
+    with:
+      repository: ${inputs.repository}
+      baseRef: ${inputs.baseRef}
+
+  checkout:
+    workflow: prepare-scm-workspace
+    with:
+      workspacePlan:
+        name: scm-research-workspace
+        description: "${((\"Read-only SCM research checkout for \" + inputs.alias) + \".\")}"
+        type: docker
+        owner: { kind: workflow }
+        path: .
+      source: ${steps.observe.output.checkoutSpec}
+      readOnly: true
+      installDependencies: true
+      meta:
+        kind: research
+        alias: ${inputs.alias}
+        purpose: ${inputs.purpose}
+
+  checkout-ready:
+    report: internal
+    value: >-
+      ${mergeShallow(steps.checkout.output, ({"meta": mergeShallow(steps.checkout.output.meta, ({"observation": steps.observe.output.observation}))}))}
+    outputSchema: sprout://contracts/scm-development-checkout
+
+  memory-context:
+    tool: memory_recall
+    onFailure: return
+    with:
+      query: ${inputs.repository}
+      entities: [ ScmRepository, CodebaseKnowledge ]
+      filter:
+        provider: gitlab
+        repository: ${inputs.repository}
+      limit: 5
+      includeRelations: false
+
+  scout:
+    agent: research-scout
+    memoryDelivery: >-
+      ${[{text: steps["memory-context"].output?.contextJson ?? "", references: steps["memory-context"].output?.contextReferences ?? []}]}
+    after: [ checkout-ready ]
+    mounts: >-
+      ${[mergeShallow(steps["checkout-ready"].output.storage, ({"target": "/workspace", "access": "readOnly"}))]}
+    llm:
+      profile: fast
+      reasoningEffort: low
+    session:
+      policy: required
+      strategy: fresh
+      bindTo: ${steps["checkout-ready"].output.meta.observation}
+    with: &researcherInput
+      alias: ${inputs.alias}
+      purpose: ${inputs.purpose}
+      questions: ${inputs.questions}
+      memoryContext: "${(steps[\"memory-context\"].output?.contextJson ?? \"\")}"
+
+  answers:
+    agent: repository-researcher
+    memoryDelivery: >-
+      ${[{text: steps["memory-context"].output?.contextJson ?? "", references: steps["memory-context"].output?.contextReferences ?? []}]}
+    mounts: >-
+      ${[mergeShallow(steps["checkout-ready"].output.storage, ({"target": "/workspace", "access": "readOnly"}))]}
+    llm:
+      profile: fast
+      reasoningEffort: low
+    session:
+      policy: required
+      strategy: fork
+      forkOf: scout
+      bindTo: ${steps["checkout-ready"].output.meta.observation}
+    with: *researcherInput
+
+returns:
+  alias: ${inputs.alias}
+  repository: ${inputs.repository}
+  answers: ${steps.answers.output.answers}
+  observation: ${steps.observe.output.observation}
+  orientation: ${steps.scout.output}

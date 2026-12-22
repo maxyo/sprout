@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  local-quality:
+    runs-on: ubuntu-latest
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Install Panel Dependencies
+        run: npm --prefix web ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Check generated Panel API
+        run: npm run panel:client:check
+
+      - name: Build Panel
+        run: npm run build:web
+
+      - name: Install browser
+        run: npm --prefix web exec -- playwright install --with-deps chromium
+
+      - name: Panel browser tests
+        run: npm run test:panel:web
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Root and package coverage
+        run: npm run test:coverage
+
+      - name: Offline eval validation
+        run: npm run test:eval:offline

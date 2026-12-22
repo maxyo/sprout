@@ -1,0 +1,22 @@
+schemaVersion: 2
+name: bench-restricted
+identity:
+  description: Benchmark-only subject with no forgetting, no formation and a single entity
+llm:
+  profile: smart
+runtime:
+  mode: direct
+tools:
+  - memory_recall
+  - memory_remember
+  - memory_correct
+memory:
+  read: true
+  write: true
+  forget: false
+  formation: false
+  maxImportance: 0.7
+  entities:
+    - Fact
+delegation:
+  delegable: false

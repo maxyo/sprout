@@ -1,0 +1,36 @@
+id: classify-task-incomplete-context
+description: Lowers confidence when required prepared context is explicitly incomplete.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 1200000
+suites:
+  - classify-task
+  - classification-incomplete
+  - classification-confidence-medium
+matrix:
+  providers:
+    - codex
+workflow: self
+inputsFile: ./fixtures/input.incomplete.json
+checks:
+  - kind: envelope_success
+  - kind: output_field_equals
+    field: profile.taskKey
+    value: sprout:eval-incomplete-feature
+  - kind: output_field_equals
+    field: profile.kind
+    value: feature
+  - kind: output_field_equals
+    field: profile.scope
+    value: component
+  - kind: output_field_matches
+    field: profile.criticality
+    pattern: ^(?:low|medium)$
+  - kind: output_field_equals
+    field: profile.confidence
+    value: medium
+  - kind: output_field_equals
+    field: profile.evidences
+    value: []
+  - kind: no_leak

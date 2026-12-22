@@ -1,0 +1,25 @@
+{
+  "dataset": {
+    "name": "LiberCoders/FeatureBench",
+    "revision": "v1.1",
+    "split": "fast"
+  },
+  "server": {
+    "baseUrl": "http://127.0.0.1:4311",
+    "requestTimeoutMs": 3600000,
+    "image": "sprout:featurebench-server",
+    "baseWorkerImage": "sprout-worker:featurebench-base"
+  },
+  "sprout": {
+    "provider": "codex",
+    "runtimeMode": "agent",
+    "credentialKind": "openai_api_key"
+  },
+  "run": {
+    "limit": 1,
+    "offset": 0,
+    "attempts": 1,
+    "concurrency": 1,
+    "mode": "plan-develop"
+  }
+}

@@ -1,0 +1,32 @@
+id: classify-task-smoke
+description: Smoke-checks one classify-task run with the generic workflow runner.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 1200000
+suites:
+  - workflow-smoke
+  - classify-task
+matrix:
+  providers:
+    - codex
+workflow: self
+inputsFile: ./fixtures/input.valid.json
+checks:
+  - kind: envelope_success
+  - kind: output_field_matches
+    field: profile.taskKey
+    pattern: ^sprout:[a-z0-9-]+$
+  - kind: output_field_matches
+    field: profile.kind
+    pattern: ^(?:bug|feature|refactor|dependency|operations|documentation|research)$
+  - kind: output_field_matches
+    field: profile.scope
+    pattern: ^(?:local|component|cross_component|system)$
+  - kind: output_field_matches
+    field: profile.criticality
+    pattern: ^(?:low|medium|high)$
+  - kind: output_field_matches
+    field: profile.confidence
+    pattern: ^(?:low|medium|high|very_high)$
+  - kind: no_leak

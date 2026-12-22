@@ -1,0 +1,33 @@
+id: continuation-state-cli
+description: Agent mode captures immutable provider-native continuation artifacts
+matrix:
+  agents: [eval-cli]
+  providers: [codex]
+vars:
+  continuationMarker: "{{unique}}"
+steps:
+  - prompt: 'The continuation marker is "{{continuationMarker}}". Return exactly "AGENT_CONTINUATION_OUTPUT::" followed by the continuation marker, and nothing else.'
+    checks:
+      - {kind: envelope_success}
+      - {kind: result_contains, value: "AGENT_CONTINUATION_OUTPUT::{{continuationMarker}}"}
+      - kind: continuation_state
+        stateKind: executor_state
+        minItems: 1
+        itemKindsInclude: [file]
+        minTotalBytes: 1
+        decodedTextContains:
+          - "{{continuationMarker}}"
+          - "AGENT_CONTINUATION_OUTPUT::{{continuationMarker}}"
+  - prompt: 'Which continuation marker did we just use? Answer with the marker only.'
+    checks:
+      - {kind: envelope_success}
+      - {kind: result_contains, value: "{{continuationMarker}}"}
+      - kind: continuation_state
+        stateKind: executor_state
+        minItems: 1
+        itemKindsInclude: [file]
+        minTotalBytes: 1
+        decodedTextContains:
+          - "{{continuationMarker}}"
+          - "AGENT_CONTINUATION_OUTPUT::{{continuationMarker}}"
+          - "Which continuation marker did we just use?"

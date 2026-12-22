@@ -1,0 +1,42 @@
+{
+  "extends": "../../tsconfig.test.json",
+  "compilerOptions": {
+    "rootDir": "../..",
+    "paths": {
+      "@sprout/sdk": [
+        "packages/sdk/dist/index.d.ts"
+      ],
+      "@sprout/sdk/*": [
+        "packages/sdk/dist/*"
+      ],
+      "@sprout/core": [
+        "packages/core/dist/main.d.ts"
+      ],
+      "@sprout/core/contracts": [
+        "packages/core/src/contracts/index.ts"
+      ],
+      "@sprout/core/domain": [
+        "packages/core/src/domain/index.ts"
+      ],
+      "@sprout/core/classification": [
+        "packages/core/src/classification/index.ts"
+      ],
+      "@nicia-ai/typegraph/core": [
+        "node_modules/@nicia-ai/typegraph/dist/core/index.d.ts"
+      ],
+      "@nicia-ai/typegraph/schema": [
+        "node_modules/@nicia-ai/typegraph/dist/schema/index.d.ts"
+      ],
+      "@nicia-ai/typegraph/adapters/drizzle/sqlite": [
+        "node_modules/@nicia-ai/typegraph/dist/backend/sqlite/index.d.ts"
+      ]
+    }
+  },
+  "include": [
+    "test/**/*.ts"
+  ],
+  "exclude": [
+    "dist",
+    "node_modules"
+  ]
+}

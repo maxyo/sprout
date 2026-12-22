@@ -1,0 +1,127 @@
+id: audit-planned-test-proof
+description: >-
+  Accepts a focused test-only change and records evidence for the exact required
+  test case supplied by the plan.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 2400000
+suites:
+  - review-audit
+  - review-audit-tests
+  - review-audit-test-proof
+matrix:
+  providers:
+    - codex
+workflow: self
+repository:
+  fixture: typescript-fulfillment-service
+  patch: tests-empty-order-short-circuit.patch
+  storageName: scm-workspace
+inputsFile: audit-planned-test-proof.inputs.yaml
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_field_equals
+    field: review.audit.selectedDomains.0.domainRef.name
+    value: tests
+  - kind: output_field_equals
+    field: review.audit.domainReports.0.coverageComplete
+    value: true
+  - kind: output_field_equals
+    field: review.audit.status
+    value: passed
+  - kind: output_field_equals
+    field: review.audit.reasonCode
+    value: all_domains_passed
+  - kind: output_collection_contains
+    field: review.audit.findings
+    where:
+      requiresAction: true
+    minTimes: 0
+    maxTimes: 0
+  - kind: output_collection_contains
+    field: review.audit.findings
+    where:
+      disposition: uncertain
+    minTimes: 0
+    maxTimes: 0
+  - kind: output_collection_contains
+    field: review.audit.domainReports.0.findings
+    where:
+      requiresAction: true
+    minTimes: 0
+    maxTimes: 0
+  - kind: output_collection_contains
+    field: review.audit.domainReports.0.findings
+    where:
+      disposition: uncertain
+    minTimes: 0
+    maxTimes: 0
+  - kind: output_field_equals
+    field: review.testPlanCoverage.applicability
+    value: planned
+  - kind: output_field_equals
+    field: review.testPlanCoverage.requiredCaseIds
+    value:
+      - 5c0d8be4-c8bf-4de7-9020-3e4ad74ac6bf
+  - kind: output_field_equals
+    field: review.testPlanCoverage.implementedCaseIds
+    value:
+      - 5c0d8be4-c8bf-4de7-9020-3e4ad74ac6bf
+  - kind: output_field_equals
+    field: review.testPlanCoverage.missingImplementationCaseIds
+    value: []
+  - kind: output_collection_contains
+    field: review.audit.domainReports.0.implementedTestCaseProofs
+    where:
+      caseId: 5c0d8be4-c8bf-4de7-9020-3e4ad74ac6bf
+    whereMatches:
+      evidenceIds: '^\["[^"]+"(?:,"[^"]+"){1,}\]$'
+    minTimes: 1
+    maxTimes: 1
+  - kind: output_collection_contains
+    field: review.testPlanCoverage.caseProofs
+    where:
+      caseId: 5c0d8be4-c8bf-4de7-9020-3e4ad74ac6bf
+    whereMatches:
+      evidenceIds: '^\["[^"]+"(?:,"[^"]+"){1,}\]$'
+    minTimes: 1
+    maxTimes: 1
+  - kind: output_collection_contains
+    field: review.audit.evidences
+    where:
+      source.path: test/reserve-inventory.test.ts
+    minTimes: 2
+  - kind: output_collection_contains
+    field: review.audit.evidences
+    where:
+      source.path: test/reserve-inventory.test.ts
+    whereMatches:
+      summary: '^(?=[\s\S]*(?:[Rr]ead[Ss]tock|[Rr]ead stock))(?=[\s\S]*(?:[Tt]hrow|[Ff]ail))[\s\S]+$'
+    minTimes: 1
+  - kind: output_collection_contains
+    field: review.audit.evidences
+    where:
+      source.path: test/reserve-inventory.test.ts
+    whereMatches:
+      summary: '^(?=[\s\S]*[Rr]eserve)(?=[\s\S]*(?:[Tt]hrow|[Ff]ail))[\s\S]+$'
+    minTimes: 1
+  - kind: output_collection_contains
+    field: review.audit.evidences
+    where:
+      source.path: test/reserve-inventory.test.ts
+    whereMatches:
+      summary: order_empty
+    minTimes: 1
+  - kind: output_field_equals
+    field: review.status
+    value: approved
+  - kind: output_field_equals
+    field: review.reasonCode
+    value: approved
+  - kind: output_field_equals
+    field: review.nextAction
+    value: continue
+  - kind: no_leak

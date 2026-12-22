@@ -1,0 +1,16 @@
+schemaVersion: 2
+name: eval-formation-stage
+identity:
+  description: Eval-only conversation source for mutable observations and personal memory scope
+llm:
+  profile: smart
+runtime:
+  mode: direct
+tools:
+  - memory_recall
+memory:
+  read: true
+  write: true
+  forget: false
+  formation: true
+  entities: [Fact, Note, Preference, Team]

@@ -1,0 +1,18 @@
+schemaVersion: 2
+name: eval-memory
+identity:
+  description: Eval-only agent for long-term memory behaviour
+llm:
+  profile: balanced
+runtime:
+  mode: direct
+tools:
+  - memory_recall
+  - memory_remember
+  - memory_correct
+  - memory_forget
+  - eval_lookup_account
+memory:
+  read: true
+  write: true
+  forget: true

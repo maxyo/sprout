@@ -1,0 +1,36 @@
+dslVersion: 2
+name: featurebench-plan-and-review
+entrypoint: false
+description: Keeps FeatureBench planning and independent plan review in one storage-owning run.
+goal: Produce an independently reviewed implementation plan without losing planning workspaces.
+integrations:
+  source: gitlab
+inputSchema: sprout://contracts/plan-task-input
+outputSchema:
+  type: object
+  additionalProperties: false
+  required: [planTask, planReview]
+  properties:
+    planTask:
+      $ref: sprout://contracts/scm-plan-task-output
+    planReview:
+      $ref: sprout://contracts/plan-review
+steps:
+  plan:
+    workflow: plan-task
+    with: ${inputs}
+  review:
+    workflow: review-plan
+    with:
+      task: ${inputs.task}
+      plan: ${steps.plan.output.plan}
+      orientation: ${steps.plan.output.orientation}
+      depth: ${steps.plan.output.depth}
+      repositories: ${steps.plan.output.workspaces.entries}
+      repositoryGaps: ${steps.plan.output.workspaces.gaps}
+  result:
+    report: internal
+    value:
+      planTask: ${steps.plan.output}
+      planReview: ${steps.review.output}
+returns: ${steps.result.output}

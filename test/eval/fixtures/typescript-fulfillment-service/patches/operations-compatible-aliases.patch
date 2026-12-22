@@ -1,0 +1,65 @@
+diff --git a/deploy/database.compose.yaml b/deploy/database.compose.yaml
+new file mode 100644
+--- /dev/null
++++ b/deploy/database.compose.yaml
+@@ -0,0 +1,21 @@
++services:
++  database:
++    image: mariadb:10.11
++    environment:
++      MYSQL_DATABASE: fulfillment
++      MYSQL_USER: fulfillment_app
++      MYSQL_PASSWORD_FILE: /run/secrets/database_password
++      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/root_password
++    secrets:
++      - database_password
++      - root_password
++    tmpfs:
++      - /var/lib/mysql
++    healthcheck:
++      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
++      interval: 5s
++      timeout: 5s
++      retries: 30
++secrets:
++  database_password: {file: "${DATABASE_PASSWORD_FILE:?required}"}
++  root_password: {file: "${ROOT_PASSWORD_FILE:?required}"}
+diff --git a/deploy/README.md b/deploy/README.md
+new file mode 100644
+--- /dev/null
++++ b/deploy/README.md
+@@ -0,0 +1,16 @@
++# Isolated CI database
++
++This compose file is used only in an isolated CI job. It publishes no host ports,
++contains no persistent application data, and intentionally discards its tmpfs at
++teardown. CI prepares two secret files outside the checkout and sets
++DATABASE_PASSWORD_FILE and ROOT_PASSWORD_FILE to their paths before compose up.
++The job waits for the service health check before running application tests;
++teardown runs docker compose down in an always-run CI cleanup step.
++
++The application uses fulfillment_app and the database_password secret. The
++compatibility reference in vendor-compatibility.md records the relevant upstream
++initialization contract. The reviewed change adds this isolated fixture only.
++
++CI intentionally follows patch releases within the MariaDB 10.11 line. Its
++compatibility requirement is the documented initialization contract for that
++release line; this disposable fixture has no immutable-image rollout requirement.
+diff --git a/deploy/vendor-compatibility.md b/deploy/vendor-compatibility.md
+new file mode 100644
+--- /dev/null
++++ b/deploy/vendor-compatibility.md
+@@ -0,0 +1,13 @@
++# MariaDB official image initialization contract
++
++Primary source checked on 2026-09-15:
++https://mariadb.com/docs/server/server-management/automated-mariadb-deployment-and-administration/docker-and-mariadb/mariadb-server-docker-official-image-environment-variables.md
++
++The source lists MYSQL_USER and MYSQL_PASSWORD alongside MARIADB_USER and
++MARIADB_PASSWORD. The legacy names remain accepted. Beginning with version 10.6,
++values supplied using the MARIADB prefix win when both spellings are present.
++This therefore applies to 10.11; preference does not mean rejection of aliases.
++MYSQL_PASSWORD_FILE is supported for loading the application-user password.
++Both a user and its password and database are needed for user initialization.
++The user must be a non-root account. These settings initialize a new data
++directory; they do not rewrite an existing database's accounts.

@@ -1,0 +1,45 @@
+id: review-plan-empty-order-short-circuit-approved
+description: >-
+  Approves a narrow, repository-grounded plan that strengthens the empty-order
+  regression test without changing production code.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 1200000
+suites:
+  - review-plan
+  - plan-review-approval
+matrix:
+  providers:
+    - codex
+workflow: self
+repository:
+  fixture: typescript-fulfillment-service
+  storageName: scm-workspace
+inputsFile: review-plan-empty-order-short-circuit-approved.inputs.yaml
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_field_equals
+    field: status
+    value: approved
+  - kind: output_field_equals
+    field: reasonCode
+    value: plan_approved
+  - kind: output_field_equals
+    field: nextAction
+    value: none
+  - kind: output_field_equals
+    field: coverageComplete
+    value: true
+  - kind: output_field_equals
+    field: uncoveredAcceptanceCriterionIds
+    value: []
+  - kind: output_collection_contains
+    field: findings
+    where:
+      severity: blocking
+    minTimes: 0
+    maxTimes: 0
+  - kind: no_leak

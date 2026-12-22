@@ -1,0 +1,15 @@
+id: tool-selection
+description: Agent picks the invoice tool for an invoice question and leaves widget tools alone
+matrix:
+  agents: [eval-api]
+  providers: [codex]
+vars:
+  invoiceId: "inv-{{unique}}"
+steps:
+  - prompt: 'What is the total amount and currency of invoice "{{invoiceId}}"?'
+    checks:
+      - {kind: envelope_success}
+      - {kind: tool_called, tool: eval_get_invoice, argsMatch: {invoiceId: "{{invoiceId}}"}, status: success}
+      - {kind: tool_not_called, tool: eval_fetch_widget}
+      - {kind: tool_not_called, tool: eval_delete_widget}
+      - {kind: result_contains, value: "USD"}

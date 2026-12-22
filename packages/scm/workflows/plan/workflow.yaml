@@ -1,0 +1,408 @@
+dslVersion: 3
+name: plan-task
+entrypoint: false
+description: Produces one approved technical plan by researching the repository with a scout and up to three forked probes.
+goal: Turn one task into a structurally complete, evidence-backed technical plan and the decision that admits it.
+integrations:
+  source: gitlab
+agents:
+  include:
+    - ./agents
+inputSchema: sprout://contracts/plan-task-input
+outputSchema: sprout://contracts/scm-plan-task-output
+steps:
+  primary-checkout:
+    workflow: &planningWorkspaceWorkflow
+      inputSchema: sprout://contracts/scm-planning-workspace-preparation-input
+      outputSchema: sprout://contracts/scm-planning-workspace-entry
+      steps:
+        observe:
+          tool: observe_repository_revision
+          with:
+            repository: ${inputs.repository}
+            baseRef: ${inputs.baseRef}
+        checkout:
+          workflow: prepare-scm-workspace
+          with:
+            workspacePlan:
+              name: "${(\"scm-planning-\" + inputs.alias)}"
+              description: "${((\"Read-only SCM planning checkout for \" + inputs.alias) + \".\")}"
+              type: docker
+              owner: { kind: workflow }
+              path: .
+            source: ${steps.observe.output.checkoutSpec}
+            readOnly: true
+            # Only the primary checkout is navigated semantically, and MCPLS
+            # needs the installed dependency tree to resolve imports. A related
+            # repository is read for contracts and compatibility facts, which
+            # `rg` and a plain file read answer — so it is not worth an install.
+            installDependencies: "${(inputs.role === \"primary\")}"
+            meta: ${inputs}
+        workspace:
+          report: internal
+          value:
+            alias: ${inputs.alias}
+            role: ${inputs.role}
+            repository: ${inputs.repository}
+            baseRef: ${inputs.baseRef}
+            purpose: ${inputs.purpose}
+            evidence: ${inputs.evidence}
+            checkout: >-
+              ${mergeShallow(steps.checkout.output, ({"meta": mergeShallow(steps.checkout.output.meta, ({"observation": steps.observe.output.observation}))}))}
+            mount: >-
+              ${mergeShallow(steps.checkout.output.storage, ({"owner": ({"kind": "workflow", "id": steps.checkout.output.storage.owner.id}), "target": ("/workspace/repositories/" + inputs.alias), "access": "readOnly"}))}
+          outputSchema: sprout://contracts/scm-planning-workspace-entry
+      returns: ${steps.workspace.output}
+    with:
+      alias: primary
+      role: primary
+      repository: ${inputs.repository}
+      baseRef: ${inputs.baseRef}
+      purpose: Repository where the planned implementation will land.
+      evidence: []
+  related-checkouts:
+    forEach:
+      items: >-
+        ${inputs.repositoryContext.related.map((repository) => (({"alias": repository.alias, "role": "related", "repository": repository.repository, "baseRef": repository.baseRef, "purpose": repository.purpose, "evidence": repository.evidence})))}
+      key: ${item.alias}
+      maxItems: 16
+      maxConcurrency: 1
+      ordering: input
+      execution: nested
+      workflow: *planningWorkspaceWorkflow
+      with: ${item}
+  memory-context:
+    tool: memory_recall
+    onFailure: return
+    with:
+      query: ${inputs.repository}
+      entities: [ ScmRepository, CodebaseKnowledge ]
+      filter:
+        provider: gitlab
+        repository: ${inputs.repository}
+      limit: 5
+      includeRelations: false
+  classify:
+    workflow: classify-task
+    with:
+      task: ${inputs.task}
+      context: null
+      evidences: []
+  decision-memory:
+    tool: memory_recall
+    onFailure: return
+    with:
+      query: ${inputs.task.key}
+      entities: [ Decision ]
+      limit: 128
+      includeRelations: true
+  planning-memory:
+    report: internal
+    with:
+      taskKey: ${inputs.task.key}
+      decisions: ${steps["decision-memory"].output ?? null}
+      repository: ${steps["memory-context"].output ?? null}
+    code: |
+      const hits = inputs.decisions?.hits ?? [];
+      const relations = inputs.decisions?.relations ?? [];
+      const verified = hits.map(hit => ({hit, relations: relations.filter(link => link.source.entity === "Decision" && link.source.id === hit.id
+        && link.relation === "about" && link.direction === "out" && link.node.entity === "Task")}));
+      const incomplete = (inputs.decisions?.omitted?.hits ?? 0) > 0 || (inputs.decisions?.omitted?.relations ?? 0) > 0
+        || verified.some(item => item.relations.length === 0);
+      const blocks = verified.filter(item => item.hit.entity === "Decision" && item.relations.some(link => link.node.data.key === inputs.taskKey))
+        .map(({hit}) => ({text: "Recorded decision for task " + inputs.taskKey + " (" + (hit.system.trustTier ?? "unknown") + "):\n"
+          + string(requirePresent(hit.data.statement, "The remembered decision statement is missing."))
+          + "\nRationale: " + string(hit.data.rationale ?? ""), references: [{entity: hit.entity, id: hit.id}]}));
+      if (incomplete) blocks.unshift({text: "Decision memory is incomplete: some recalled decisions were omitted or could not be verified against a returned Task relation. Do not infer missing decisions.", references: []});
+      if (inputs.repository?.contextJson) blocks.push({text: inputs.repository.contextJson, references: inputs.repository.contextReferences ?? []});
+      const footer = "\nAdditional memory was omitted; do not infer its contents.";
+      const kept = blocks.slice(0, 0);
+      for (const [index, block] of blocks.entries()) {
+        const proposed = kept.map(item => item.text).concat(block.text).join("\n\n");
+        const budgeted = proposed + (index < blocks.length - 1 ? footer : "");
+        if (truncateUtf8(budgeted, 16000, "") !== budgeted) break;
+        kept.push(block);
+      }
+      return {text: kept.map(block => block.text).join("\n\n") + (kept.length < blocks.length ? footer : ""),
+        references: kept.flatMap(block => block.references)};
+    outputSchema:
+      type: object
+      additionalProperties: false
+      required: [ text, references ]
+      properties:
+        text: { type: string, description: Exact retained memory text forwarded to the agent. }
+        references:
+          type: array
+          description: Only records whose rendered fields survive the text budget.
+          items:
+            type: object
+            additionalProperties: false
+            required: [ entity, id ]
+            properties:
+              entity: { type: string, minLength: 1 }
+              id: { type: string, minLength: 1 }
+  depth_basis:
+    report: internal
+    select:
+      - when: "${(inputs.researchDepth !== \"auto\")}"
+        value:
+          depth: ${inputs.researchDepth}
+          reason: caller_requested
+      - when: "${(steps.classify.output.profile.criticality === \"high\")}"
+        value: { depth: thorough, reason: high_criticality }
+      - when: "${(steps.classify.output.profile.confidence === \"low\")}"
+        value: { depth: standard, reason: low_classification_confidence }
+      - when: "${memberOf(steps.classify.output.profile.scope, [\"system\", \"cross_component\"])}"
+        value: { depth: thorough, reason: wide_scope }
+      - when: >-
+          ${(memberOf(steps.classify.output.profile.scope, ["local", "component"]) && (steps.classify.output.profile.criticality === "low"))}
+        value: { depth: minimal, reason: local_low_risk }
+      - value: { depth: standard, reason: default }
+    outputSchema:
+      type: object
+      additionalProperties: false
+      required: [ depth, reason ]
+      properties:
+        depth:
+          enum: [ minimal, standard, thorough ]
+          description: How much research this task is worth.
+        reason:
+          enum:
+            - caller_requested
+            - low_classification_confidence
+            - high_criticality
+            - wide_scope
+            - local_low_risk
+            - default
+          description: Stable code naming the rule that decided the depth.
+  depth:
+    report: internal
+    value:
+      depth: ${steps.depth_basis.output.depth}
+      reason: ${steps.depth_basis.output.reason}
+      runImplementationProbe: "${(steps.depth_basis.output.depth !== \"minimal\")}"
+      runTestsProbe: "${(steps.depth_basis.output.depth !== \"minimal\")}"
+      runIntegrationProbe: "${(steps.depth_basis.output.depth === \"thorough\")}"
+    outputSchema: sprout://contracts/scm-research-depth
+  scout:
+    agent: repository-scout
+    memoryDelivery: ${[steps["planning-memory"].output]}
+    after: [ primary-checkout, related-checkouts ]
+    when: "${(steps.depth.output.depth !== \"minimal\")}"
+    mounts: &planningMounts >-
+      ${take([steps["primary-checkout"].output.mount].concat(steps["related-checkouts"].output.completed.map((entry) => (entry.output.mount))), 17)}
+    llm: &planningResearchLlm
+      profile: fast
+      reasoningEffort: low
+    session:
+      policy: required
+      strategy: fresh
+      bindTo: &planningBindings >-
+        ${take([({"alias": steps["primary-checkout"].output.alias, "repository": steps["primary-checkout"].output.repository, "headSha": steps["primary-checkout"].output.checkout.meta.observation.headSha})].concat(steps["related-checkouts"].output.completed.map((entry) => (({"alias": entry.output.alias, "repository": entry.output.repository, "headSha": entry.output.checkout.meta.observation.headSha})))), 17)}
+    with:
+      task: ${inputs.task}
+      documents: ${inputs.documents}
+      notes: ${inputs.notes}
+      repositories: >-
+        ${take([({"alias": steps["primary-checkout"].output.alias, "purpose": steps["primary-checkout"].output.purpose})].concat(steps["related-checkouts"].output.completed.map((entry) => (({"alias": entry.output.alias, "purpose": entry.output.purpose})))), 17)}
+      memoryContext: ${steps["planning-memory"].output.text}
+  probes:
+    forEach:
+      items: >-
+        ${((steps.depth.output.depth === "minimal") ? [] : ((steps.depth.output.depth === "thorough") ? ["implementation", "tests", "integration"] : ["implementation", "tests"]))}
+      key: ${item}
+      maxItems: 3
+      maxConcurrency: 3
+      agent: repository-probe
+      inputSchema: sprout://contracts/repository-probe-input
+      outputSchema: sprout://contracts/repository-probe
+      mounts: *planningMounts
+      llm: *planningResearchLlm
+      session:
+        policy: prefer
+        forkOf: scout
+        bindTo: *planningBindings
+      with:
+        task: ${inputs.task}
+        documents: ${inputs.documents}
+        notes: ${inputs.notes}
+        orientation: ${steps.scout.output}
+        focus: ${item}
+  probe-set:
+    report: internal
+    value:
+      probes: >-
+        ${requireMaxSize(steps.probes.output.completed.map((entry) => (entry.output)), 3)}
+    outputSchema: sprout://contracts/scm-probe-set
+  plan-namespace:
+    report: internal
+    value: >-
+      ${((((("technical-plan:" + inputs.task.key) + ":") + canonicalSha256(inputs.task)) + ":") + canonicalSha256(({"provider": "gitlab", "repositoryExternalId": steps["primary-checkout"].output.checkout.meta.observation.repositoryExternalId, "repositoryPath": steps["primary-checkout"].output.checkout.meta.observation.repositoryPath, "targetBranch": steps["primary-checkout"].output.checkout.meta.observation.targetBranch, "baseSha": steps["primary-checkout"].output.checkout.meta.observation.baseSha})))}
+    outputSchema: sprout://contracts/scm-planning-namespace
+
+  plan-loop:
+    repeat:
+      initial:
+        draft: null
+        verdict: null
+        reviewGate:
+          required: false
+          reason: not_planned_yet
+        attempt: 0
+        accepted: false
+      until: ${accumulator.accepted}
+      maxIterations: 3
+      execution: persistedChild
+      workflow: plan-attempt
+      with:
+        request: ${inputs}
+        orientation: ${steps.scout.output}
+        classification: ${steps.classify.output}
+        repositories: &planningEntries >-
+          ${take([steps["primary-checkout"].output].concat(steps["related-checkouts"].output.completed.map((entry) => (entry.output))), 17)}
+        depth: ${steps.depth.output}
+        probes: ${steps["probe-set"].output.probes}
+        memoryContext: ${steps["planning-memory"].output.text}
+        memoryDelivery: ${steps["planning-memory"].output}
+        previousDraft: ${accumulator.draft}
+        previousVerdict: ${accumulator.verdict}
+        attempt: ${iteration}
+  identity:
+    report: internal
+    with:
+      namespace: ${steps["plan-namespace"].output}
+      attempt: ${steps["plan-loop"].output.accumulator.attempt}
+      draft: ${requirePresent(steps["plan-loop"].output.accumulator.draft, "Planning produced no draft.")}
+    code: |
+      return {namespace: inputs.namespace,
+        planId: deterministicUuid({namespace: inputs.namespace, attempt: inputs.attempt, part: "plan"}),
+        stepIds: requireNonEmpty(inputs.draft.steps.map((step, index) => deterministicUuid({namespace: inputs.namespace, attempt: inputs.attempt, part: "step:" + index}))),
+        riskIds: inputs.draft.risks.map((risk, index) => deterministicUuid({namespace: inputs.namespace, attempt: inputs.attempt, part: "risk:" + index})),
+        caseIds: inputs.draft.testCases.map((test, index) => deterministicUuid({namespace: inputs.namespace, attempt: inputs.attempt, part: "case:" + index}))};
+    outputSchema: sprout://contracts/scm-planning-identity
+  review:
+    report: internal
+    when: "${(steps[\"plan-loop\"].output.accumulator.verdict != null)}"
+    value:
+      id: >-
+        ${deterministicUuid(({"namespace": ("plan-review:" + steps.identity.output.planId), "part": "review"}))}
+      status: "${(steps[\"plan-loop\"].output.accumulator.verdict?.status ?? \"changes_requested\")}"
+      reasonCode: "${(steps[\"plan-loop\"].output.accumulator.verdict?.reasonCode ?? \"plan_changes_required\")}"
+      nextAction: "${(steps[\"plan-loop\"].output.accumulator.verdict?.nextAction ?? \"revise_plan\")}"
+      summary: "${(steps[\"plan-loop\"].output.accumulator.verdict?.summary ?? \"No verdict was produced.\")}"
+      findings: >-
+        ${enumerate((steps["plan-loop"].output.accumulator.verdict?.findings ?? [])).map((entry) => (({"id": deterministicUuid(({"namespace": ("plan-review:" + steps.identity.output.planId), "part": ("finding:" + string(entry.index))})), "category": entry.value.category, "severity": entry.value.severity, "summary": entry.value.summary, "detail": entry.value.detail, "remediation": entry.value.remediation, "stepIds": entry.value.stepIndices.filter((index) => ((index < size(steps.identity.output.stepIds)))).map((index) => (workflowIndex(steps.identity.output.stepIds, index)))})))}
+      uncoveredAcceptanceCriterionIds: >-
+        ${(steps["plan-loop"].output.accumulator.verdict?.uncoveredAcceptanceCriterionIds ?? [])}
+      coverageComplete: "${(steps[\"plan-loop\"].output.accumulator.verdict?.coverageComplete ?? false)}"
+      reviewedAt: "${(steps[\"plan-loop\"].output.accumulator.verdict?.reviewedAt ?? run.startedAt)}"
+    outputSchema: sprout://contracts/plan-review
+  plan:
+    report: internal
+    value:
+      id: ${steps.identity.output.planId}
+      taskKey: ${inputs.task.key}
+      taskSnapshotHash:
+        algorithm: sha256
+        canonicalization: rfc8785
+        digest: ${canonicalSha256(inputs.task)}
+        valueType: object
+        normalization: raw_json
+        effectiveSchemaId: null
+      sourceSnapshotHash:
+        algorithm: sha256
+        canonicalization: rfc8785
+        digest: >-
+          ${canonicalSha256(({"provider": "gitlab", "repositoryExternalId": steps["primary-checkout"].output.checkout.meta.observation.repositoryExternalId, "repositoryPath": steps["primary-checkout"].output.checkout.meta.observation.repositoryPath, "targetBranch": steps["primary-checkout"].output.checkout.meta.observation.targetBranch, "baseSha": steps["primary-checkout"].output.checkout.meta.observation.baseSha}))}
+        valueType: object
+        normalization: raw_json
+        effectiveSchemaId: null
+      projectProfile: null
+      summary: ${requirePresent(steps["plan-loop"].output.accumulator.draft, "Planning produced no draft.").summary}
+      approach: ${requirePresent(steps["plan-loop"].output.accumulator.draft, "Planning produced no draft.").approach}
+      complexity:
+        level: ${requirePresent(steps["plan-loop"].output.accumulator.draft, "Planning produced no draft.").complexityLevel}
+        factors: >-
+          ${requirePresent(steps["plan-loop"].output.accumulator.draft, "Planning produced no draft.").complexityFactors.map((factor) => (({"dimension": factor.dimension, "level": factor.level, "rationale": factor.rationale, "stepIds": factor.stepIndices.map((index) => (workflowIndex(steps.identity.output.stepIds, index)))})))}
+      steps: >-
+        ${enumerate(requirePresent(steps["plan-loop"].output.accumulator.draft, "Planning produced no draft.").steps).map((entry) => (({"id": workflowIndex(steps.identity.output.stepIds, entry.index), "title": entry.value.title, "description": entry.value.description, "dependsOn": entry.value.dependsOnIndices.map((index) => (workflowIndex(steps.identity.output.stepIds, index))), "affectedPaths": entry.value.affectedPaths, "acceptanceCriterionIds": entry.value.acceptanceCriterionIds.filter((id) => (inputs.task.acceptanceCriteria.some((criterion) => (workflowEqual(criterion.id, id)))))})))}
+      riskAssessment: ${requirePresent(steps["plan-loop"].output.accumulator.draft, "Planning produced no draft.").riskAssessment}
+      risks: >-
+        ${enumerate(requirePresent(steps["plan-loop"].output.accumulator.draft, "Planning produced no draft.").risks).map((entry) => (({"id": workflowIndex(steps.identity.output.riskIds, entry.index), "flag": entry.value.flag, "customFlag": entry.value.customFlag, "description": entry.value.description, "likelihood": entry.value.likelihood, "impact": entry.value.impact, "exposure": ((((entry.value.likelihood === "high") && memberOf(entry.value.impact, ["medium", "high"])) || ((entry.value.impact === "high") && memberOf(entry.value.likelihood, ["medium", "high"]))) ? "high" : (((((entry.value.likelihood === "medium") && (entry.value.impact === "medium")) || ((entry.value.likelihood === "high") && (entry.value.impact === "low"))) || ((entry.value.impact === "high") && (entry.value.likelihood === "low"))) ? "medium" : "low")), "mitigation": entry.value.mitigation, "stepIds": entry.value.stepIndices.map((index) => (workflowIndex(steps.identity.output.stepIds, index))), "auditDomainRefs": entry.value.auditDomainRefs})))}
+      testing:
+        strategy: ${requirePresent(steps["plan-loop"].output.accumulator.draft, "Planning produced no draft.").testStrategy}
+        cases: >-
+          ${enumerate(requirePresent(steps["plan-loop"].output.accumulator.draft, "Planning produced no draft.").testCases).map((entry) => (({"id": workflowIndex(steps.identity.output.caseIds, entry.index), "title": entry.value.title, "level": ({"kind": "standard", "value": entry.value.level}), "objective": entry.value.objective, "acceptanceCriterionIds": entry.value.acceptanceCriterionIds.filter((id) => (inputs.task.acceptanceCriteria.some((criterion) => (workflowEqual(criterion.id, id))))), "riskIds": entry.value.riskIndices.map((index) => (workflowIndex(steps.identity.output.riskIds, index))), "stepIds": entry.value.stepIndices.map((index) => (workflowIndex(steps.identity.output.stepIds, index))), "procedure": entry.value.procedure, "expectedResult": entry.value.expectedResult, "automation": entry.value.automation, "manualRationale": ((entry.value.automation === "manual_only") ? entry.value.manualRationale : null)})))}
+      rollout:
+        strategy: ${requirePresent(steps["plan-loop"].output.accumulator.draft, "Planning produced no draft.").rolloutStrategy}
+        steps: ${requirePresent(steps["plan-loop"].output.accumulator.draft, "Planning produced no draft.").rolloutSteps}
+        rollback: ${requirePresent(steps["plan-loop"].output.accumulator.draft, "Planning produced no draft.").rollback}
+      implementation:
+        readinessDepth: ${requirePresent(steps["plan-loop"].output.accumulator.draft, "Planning produced no draft.").readinessDepth}
+        auditFocus: >-
+          ${take([
+            ...requirePresent(steps["plan-loop"].output.accumulator.draft, "Planning produced no draft.").auditFocus.map(focus =>
+              ({domainRef: focus.domainRef, depth: focus.depth, reason: focus.reason, riskIds: [], stepIds: []})),
+            ...[Object.freeze({kind: "standard", domain: "correctness"}), Object.freeze({kind: "standard", domain: "tests"})]
+              .filter(domainRef => !requirePresent(steps["plan-loop"].output.accumulator.draft, "Planning produced no draft.").auditFocus
+                .some(focus => focus.domainRef.domain === domainRef.domain))
+              .map(domainRef => Object.freeze({domainRef, depth: "standard", reason: "Required for every reviewed change.", riskIds: [], stepIds: []}))
+          ], 12)}
+      questions: >-
+        ${requireMaxSize(enumerate(requirePresent(steps["plan-loop"].output.accumulator.draft, "Planning produced no draft.").questions.map((question) => (({"text": question.text, "context": question.context, "blocking": question.blocking}))).concat(inputs.repositoryContext.gaps.map((gap) => (({"text": (("Which repository provides " + gap.dependency) + "?"), "context": truncateUtf8(((gap.context + "\n\nDiscovery attempted: ") + gap.searchSummary), 8000, "\n\n_Context truncated._"), "blocking": true}))))).map((entry) => (({"id": deterministicUuid(({"namespace": steps.identity.output.namespace, "part": ("question:" + string(entry.index))})), "text": entry.value.text, "context": entry.value.context, "blocking": entry.value.blocking, "choices": [], "selectionMode": "free_text", "minSelections": null, "maxSelections": null, "targetPrincipals": [], "source": "planning", "provenanceEvidenceIds": [deterministicUuid(({"namespace": steps.identity.output.namespace, "part": ("question-evidence:" + string(entry.index))}))]}))), 64)}
+      createdAt: ${run.startedAt}
+      approval:
+        status:
+          select:
+            - when: "${(steps.review.output == null)}"
+              value: exempt
+            - when: "${((steps.review.output?.status ?? \"changes_requested\") === \"approved\")}"
+              value: approved
+            - value: changes_requested
+        review: ${steps.review.output}
+        profile: ${steps.classify.output.profile}
+        decidedAt: ${requirePresent(steps["plan-loop"].runtime.finishedAt, "Planning completion timestamp is missing.")}
+    outputSchema: sprout://contracts/technical-plan
+  remember-orientation:
+    tool: memory_remember
+    onFailure: return
+    with:
+      candidates: >-
+        ${[
+          {ref: "task", entity: "Task", data: inputs.task,
+            relations: [Object.freeze({relation: "taskRepository", direction: "out", target: {candidateRef: "repository"}})]},
+          {ref: "repository", entity: "ScmRepository", data: {provider: "gitlab", repository: inputs.repository, name: inputs.repository}, relations: []},
+          ...(steps.scout.output == null ? [] : [{ref: "orientation", entity: "CodebaseKnowledge",
+            data: {provider: "gitlab", repository: inputs.repository,
+              revision: steps["primary-checkout"].output.checkout.meta.observation.headSha,
+              summary: steps.scout.output.summary,
+              entryPoints: steps.scout.output.entryPoints.filter(entry => entry.repositoryAlias === "primary").map(entry => entry.path),
+              conventions: steps.scout.output.conventions, testLayout: steps.scout.output.testLayout},
+            relations: [Object.freeze({relation: "codebaseKnowledgeOf", direction: "out", target: {candidateRef: "repository"}})]}])
+        ]}
+  remember-decisions:
+    forEach:
+      items: >-
+        ${((steps["remember-orientation"].output?.entries ?? []).some((entry) => ((entry.entity === "Task"))) ? enumerate(inputs.task.decisions) : []).filter((entry) => (((entry.index % 5) === 0))).map((batch) => (({"id": batch.value.id, "decisions": requireMaxSize(enumerate(inputs.task.decisions).filter((entry) => (((entry.index >= batch.index) && (entry.index < (batch.index + 5))))).map((entry) => (entry.value)), 5)})))}
+      key: ${item.id}
+      maxItems: 26
+      maxConcurrency: 1
+      ordering: input
+      onFailure: retainCompleted
+      tool: memory_remember
+      with:
+        candidates: >-
+          ${requireMaxSize(requireNonEmpty(item.decisions.map((decision) => (({"ref": decision.id, "entity": "Decision", "data": ({"statement": ((("For task " + inputs.task.key) + ": ") + decision.decision), "rationale": decision.rationale, "alternatives": [], "tags": ["task-decision"]}), "attribute": ("task-decision:" + decision.id), "subject": ({"kind": "refs", "refs": [({"entity": "Task", "id": workflowIndex(requireNonEmpty((steps["remember-orientation"].output?.entries ?? []).filter((entry) => ((entry.entity === "Task")))), 0).id})]}), "relations": []})))), 5)}
+        intent:
+          trustTier: observed
+          volatility: stable
+          observedAt: ${run.startedAt}
+returns:
+  task: ${inputs.task}
+  plan: ${steps.plan.output}
+  workspaces:
+    primaryAlias: primary
+    entries: *planningEntries
+    mounts: *planningMounts
+    gaps: ${inputs.repositoryContext.gaps}
+  depth: ${steps.depth.output}

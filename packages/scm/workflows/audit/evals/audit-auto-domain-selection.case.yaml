@@ -1,0 +1,64 @@
+id: audit-auto-domain-selection
+description: Selects materially relevant audit domains from the exact change when domains is auto.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 2400000
+suites:
+  - review-audit
+  - review-audit-auto
+matrix:
+  providers:
+    - codex
+workflow: self
+repository:
+  fixture: typescript-fulfillment-service
+  patch: tests-untested-branch.patch
+  storageName: scm-workspace
+inputs:
+  storage:
+    id: '{{storageId}}'
+    name: '{{storageName}}'
+    owner:
+      kind: workflow
+      id: '{{storageOwnerId}}'
+  scope:
+    mode: diff
+    range:
+      base:
+        kind: git
+        repository:
+          kind: sprout_storage
+          storageId: '{{storageId}}'
+        commitSha: '{{baseSha}}'
+      head:
+        kind: git
+        repository:
+          kind: sprout_storage
+          storageId: '{{storageId}}'
+        commitSha: '{{headSha}}'
+  change:
+    title: Reject reservations for blocked customers
+    description: >-
+      Adds a customer_blocked result and rejects blocked customers before stock
+      is read. The new behavior must follow the repository's test conventions.
+    sourceBranch: review/customer-block
+    targetBranch: main
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_field_equals
+    field: review.audit.coverageComplete
+    value: true
+  - kind: output_collection_contains
+    field: review.audit.selectedDomains
+    where:
+      domainRef.name: correctness
+    minTimes: 1
+  - kind: output_collection_contains
+    field: review.audit.selectedDomains
+    where:
+      domainRef.name: tests
+    minTimes: 1
+  - kind: no_leak

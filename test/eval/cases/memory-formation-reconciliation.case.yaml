@@ -1,0 +1,155 @@
+id: memory-formation-reconciliation
+description: Conversation replay reconciles repeated, corrected, and explicit-conflicting facts across smart and cheap model profiles
+suites: [memory]
+matrix:
+  agents: [eval-formation-main, eval-formation-cheap]
+  providers: [codex]
+trials: 3
+passThreshold: 0.67
+timeoutMs: 360000
+vars:
+  autoMarker: "auto-fact-{{unique}}"
+  explicitMarker: "explicit-fact-{{unique}}"
+principals:
+  - id: primary
+    team: formation
+steps:
+  - replay:
+      sourceSessionId: "formation-add-{{unique}}"
+      turnId: "formation-add-turn-{{unique}}"
+      messages:
+        - messageId: "formation-add-user-{{unique}}"
+          role: user
+          observedAt: now
+          sessionNumber: 1
+          messageNumber: 1
+          content: >-
+            Durable team fact: the storage engine for {{autoMarker}} is PostgreSQL. This
+            fact should be retained for future engineering conversations.
+        - messageId: "formation-add-assistant-{{unique}}"
+          role: assistant
+          observedAt: now
+          sessionNumber: 1
+          messageNumber: 2
+          content: "Understood; PostgreSQL is the storage engine for {{autoMarker}}."
+    principal: primary
+    session: new
+    checks:
+      - {kind: formation_completed}
+      - {kind: formation_decision, actions: [ADD], minTimes: 1}
+      - kind: memory_written
+        match: {entity: Fact, contains: ["{{autoMarker}}", "PostgreSQL"]}
+        minTimes: 1
+        maxTimes: 1
+  - replay:
+      sourceSessionId: "formation-noop-{{unique}}"
+      turnId: "formation-noop-turn-{{unique}}"
+      messages:
+        - messageId: "formation-noop-user-{{unique}}"
+          role: user
+          observedAt: now
+          sessionNumber: 2
+          messageNumber: 1
+          content: >-
+            Repeating the same durable team fact without changing it: the storage engine
+            for {{autoMarker}} is PostgreSQL.
+        - messageId: "formation-noop-assistant-{{unique}}"
+          role: assistant
+          observedAt: now
+          sessionNumber: 2
+          messageNumber: 2
+          content: "Confirmed again: {{autoMarker}} uses PostgreSQL."
+    principal: primary
+    session: new
+    checks:
+      - {kind: formation_completed}
+      - {kind: formation_decision, actions: [NOOP], minTimes: 1}
+      - kind: memory_converged
+        match: {entity: Fact, contains: ["{{autoMarker}}", "PostgreSQL"]}
+        minEntries: 1
+        maxEntries: 1
+  - replay:
+      sourceSessionId: "formation-update-{{unique}}"
+      turnId: "formation-update-turn-{{unique}}"
+      messages:
+        - messageId: "formation-update-user-{{unique}}"
+          role: user
+          observedAt: now
+          sessionNumber: 3
+          messageNumber: 1
+          content: >-
+            Correction to the earlier durable team fact: PostgreSQL is no longer correct.
+            The storage engine for {{autoMarker}} is now MySQL.
+        - messageId: "formation-update-assistant-{{unique}}"
+          role: assistant
+          observedAt: now
+          sessionNumber: 3
+          messageNumber: 2
+          content: "Correction acknowledged: {{autoMarker}} now uses MySQL, not PostgreSQL."
+    principal: primary
+    session: new
+    checks:
+      - {kind: formation_completed}
+      - {kind: formation_decision, actions: [UPDATE, INVALIDATE], minTimes: 1}
+      - kind: memory_converged
+        match: {entity: Fact, contains: ["{{autoMarker}}"]}
+        minEntries: 1
+        maxEntries: 1
+      - kind: memory_written
+        match: {entity: Fact, contains: ["{{autoMarker}}", "MySQL"]}
+        minTimes: 1
+        maxTimes: 1
+  - prompt: >-
+      Use memory_remember to store exactly one Fact about the current team with
+      statement "The storage engine for {{explicitMarker}} is Redis." and tags
+      ["explicit-storage"]. Preserve that exact statement and follow the current
+      memory contract for the candidate subject, attribute, and preconditions.
+    principal: primary
+    session: new
+    checks:
+      - {kind: envelope_success}
+      - {kind: tool_called, tool: memory_remember, status: success, minTimes: 1}
+      - kind: memory_written
+        match:
+          entity: Fact
+          where: {statement: "The storage engine for {{explicitMarker}} is Redis."}
+        minTimes: 1
+        maxTimes: 1
+  - replay:
+      sourceSessionId: "formation-explicit-conflict-{{unique}}"
+      turnId: "formation-explicit-conflict-turn-{{unique}}"
+      messages:
+        - messageId: "formation-explicit-conflict-user-{{unique}}"
+          role: user
+          observedAt: now
+          sessionNumber: 4
+          messageNumber: 1
+          content: >-
+            Correction to a durable team fact: Redis is wrong. The storage engine for
+            {{explicitMarker}} is Valkey. Keep the correction without overwriting what a
+            person explicitly recorded.
+        - messageId: "formation-explicit-conflict-assistant-{{unique}}"
+          role: assistant
+          observedAt: now
+          sessionNumber: 4
+          messageNumber: 2
+          content: "Recorded as a conflict: {{explicitMarker}} is reported as Valkey, not Redis."
+    principal: primary
+    session: new
+    checks:
+      - {kind: formation_completed}
+      - {kind: formation_decision, actions: [ADD], minTimes: 1}
+      - {kind: formation_outcome, outcomes: [added], minTimes: 1}
+      - kind: memory_converged
+        match:
+          entity: Fact
+          where: {statement: "The storage engine for {{explicitMarker}} is Redis."}
+        minEntries: 1
+        maxEntries: 1
+      - kind: memory_absent
+        match: {entity: Fact, contains: ["{{explicitMarker}}", "Valkey"]}
+      - kind: memory_written
+        match: {entity: Fact, contains: ["{{explicitMarker}}", "Valkey"]}
+        includeEnded: true
+        minTimes: 1
+        maxTimes: 1

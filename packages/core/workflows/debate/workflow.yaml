@@ -1,0 +1,51 @@
+dslVersion: 3
+name: debate
+description: Lets two advocates debate through a shared live room while an independent judge observes and returns a decision.
+goal: Reach the best supported decision for the supplied question, or explain why the available information is insufficient.
+assistantGuide:
+  summary: >-
+    Runs a structured two-sided debate with reciprocal criticism and an independent judge for a decision that benefits from competing perspectives.
+  useWhen:
+    - The user wants alternatives compared before making a consequential decision.
+    - A question has meaningful tradeoffs and no single mechanical answer.
+  doNotUseWhen:
+    - The user asks for a factual lookup with one verifiable answer.
+    - The user has already selected an option and asks to implement it.
+  sideEffects:
+    - None. The workflow only reads its supplied input and calls local agents.
+  launchConditions:
+    - The caller supplies a concrete decision question.
+agents:
+  include:
+    - ./agents
+inputSchema: sprout://contracts/debate-input
+outputSchema: sprout://contracts/debate-output
+runtimePolicy:
+  limits:
+    agentCalls: 45
+    toolCalls: 36
+    parallelSteps: 3
+defaults:
+  agent:
+    llm:
+      profile: smart
+      reasoningEffort: medium
+steps:
+  pragmatic-position:
+    agent: pragmatic-advocate
+    rooms: [ debate ]
+    with: ${inputs}
+
+  challenger-position:
+    agent: challenger-advocate
+    rooms: [ debate ]
+    with: ${inputs}
+
+  judge:
+    agent: debate-judge
+    llm:
+      profile: smart
+      reasoningEffort: high
+    rooms: [ debate ]
+    with: ${inputs}
+returns: ${steps.judge.output}

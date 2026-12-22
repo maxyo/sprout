@@ -1,0 +1,36 @@
+ARG SPROUT_WORKER_IMAGE=sprout-worker:featurebench-base
+ARG FEATUREBENCH_IMAGE=ubuntu:22.04
+FROM ${SPROUT_WORKER_IMAGE} AS sprout-worker
+FROM ${FEATUREBENCH_IMAGE}
+
+USER root
+COPY --from=sprout-worker /usr/local/ /usr/local/
+COPY --from=sprout-worker /usr/local/share/ca-certificates/sprout-eval-gitlab-ca.crt \
+    /usr/local/share/ca-certificates/sprout-eval-gitlab-ca.crt
+RUN rm -rf /testbed /root/my_repo \
+    && install -d /workspace \
+    && ln -s /workspace /testbed \
+    && update-ca-certificates \
+    && existing_user="$(getent passwd 1000 | cut -d: -f1 || true)" \
+    && if [ -n "${existing_user}" ] && [ "${existing_user}" != node ]; then userdel "${existing_user}"; fi \
+    && existing_group="$(getent group 1000 | cut -d: -f1 || true)" \
+    && if [ -n "${existing_group}" ] && [ "${existing_group}" != node ]; then groupdel "${existing_group}"; fi \
+    && if getent group node >/dev/null; then groupmod -g 1000 node; else groupadd -g 1000 node; fi \
+    && if id node >/dev/null 2>&1; then usermod -u 1000 -g 1000 -d /home/node -s /bin/bash node; \
+       else useradd -m -u 1000 -g 1000 -s /bin/bash node; fi \
+    && install -d -o node -g node /workspace /npm-cache /home/node/.codex /home/node/.claude /home/node/.ssh /opt/featurebench \
+    && printf "Host *\n    StrictHostKeyChecking no\n" > /home/node/.ssh/config \
+    && chown node:node /home/node/.ssh/config \
+    && chmod 600 /home/node/.ssh/config
+
+ARG FEATUREBENCH_ENV_B64=
+RUN printf '%s' "${FEATUREBENCH_ENV_B64}" | base64 -d > /opt/featurebench/runtime-env.sh \
+    && chmod 644 /opt/featurebench/runtime-env.sh
+COPY --chmod=755 benchmarks/featurebench/docker/featurebench-entrypoint.sh /usr/local/bin/featurebench-entrypoint.sh
+
+ENV HOME=/home/node
+ENV PATH="/opt/miniconda3/envs/testbed/bin:/opt/miniconda3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+ENV NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/sprout-eval-gitlab-ca.crt
+USER node
+WORKDIR /workspace
+ENTRYPOINT ["/usr/local/bin/featurebench-entrypoint.sh"]

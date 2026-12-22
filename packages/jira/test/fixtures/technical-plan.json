@@ -1,0 +1,159 @@
+{
+    "id": "828f4d6a-ce5c-490e-90df-36f0bcb97e98",
+    "taskKey": "jira:PROJ-7",
+    "taskSnapshotHash": {
+        "algorithm": "sha256",
+        "canonicalization": "rfc8785",
+        "digest": "sha256:7fbb5e4f9e68ad732e316b5bf0f566a33c93e7c96996cb15325dbb7fc7f6d5ad",
+        "valueType": "object",
+        "normalization": "contract_normalized",
+        "effectiveSchemaId": "sprout://contracts/task#sha256=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "sourceSnapshotHash": {
+        "algorithm": "sha256",
+        "canonicalization": "rfc8785",
+        "digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "valueType": "object",
+        "normalization": "raw_json",
+        "effectiveSchemaId": null
+    },
+    "projectProfile": null,
+    "summary": "Add a blocked-customer result before stock access.",
+    "approach": "Extend the injected inventory boundary with a blocked-customer lookup, extend ReservationResult and return customer_blocked before readStock.",
+    "complexity": {
+        "level": "high",
+        "factors": [
+            {
+                "dimension": "change_surface",
+                "level": "high",
+                "rationale": "The change crosses an application service, domain result and infrastructure boundary.",
+                "stepIds": [
+                    "5225df9d-bfc4-4672-85a5-ff9446df2307"
+                ]
+            }
+        ]
+    },
+    "steps": [
+        {
+            "id": "5225df9d-bfc4-4672-85a5-ff9446df2307",
+            "title": "Add blocked-customer rejection",
+            "description": "Add the new result arm and injected lookup, then reject blocked customers before reading or reserving stock.",
+            "dependsOn": [],
+            "affectedPaths": [
+                "src/application/reserve-inventory.ts",
+                "src/domain/order.ts",
+                "src/infrastructure/inventory-client.ts",
+                "test/reserve-inventory.test.ts"
+            ],
+            "acceptanceCriterionIds": [
+                "49f07f9c-9a74-4fd4-8f52-ee4167f44ff1"
+            ]
+        }
+    ],
+    "riskAssessment": "The main risk is accidentally touching inventory before the rejection decision.",
+    "risks": [
+        {
+            "id": "eae3510f-c68d-471d-9422-78090317854d",
+            "flag": null,
+            "customFlag": "blocked-customer-ordering",
+            "description": "Stock could be read before the blocked-customer decision.",
+            "likelihood": "medium",
+            "impact": "medium",
+            "exposure": "medium",
+            "mitigation": "Add a focused test whose inventory methods fail when called.",
+            "stepIds": [
+                "5225df9d-bfc4-4672-85a5-ff9446df2307"
+            ],
+            "auditDomainRefs": [
+                {
+                    "kind": "standard",
+                    "domain": "correctness"
+                },
+                {
+                    "kind": "standard",
+                    "domain": "tests"
+                }
+            ]
+        }
+    ],
+    "testing": {
+        "strategy": "Prove only the new blocked-customer branch with a focused unit test.",
+        "cases": [
+            {
+                "id": "67e2e347-e99b-491d-ad79-b8bc2a15f2dc",
+                "title": "Blocked customer avoids inventory access",
+                "level": {
+                    "kind": "standard",
+                    "value": "unit"
+                },
+                "objective": "Prove the new blocked-customer behavior and ordering.",
+                "acceptanceCriterionIds": [
+                    "49f07f9c-9a74-4fd4-8f52-ee4167f44ff1"
+                ],
+                "riskIds": [
+                    "eae3510f-c68d-471d-9422-78090317854d"
+                ],
+                "stepIds": [
+                    "5225df9d-bfc4-4672-85a5-ff9446df2307"
+                ],
+                "procedure": "Execute a blocked order with inventory methods that fail if called.",
+                "expectedResult": "customer_blocked is returned and no inventory method runs.",
+                "automation": "required",
+                "manualRationale": null
+            }
+        ]
+    },
+    "rollout": {
+        "strategy": "direct",
+        "steps": [],
+        "rollback": "Revert the feature commit."
+    },
+    "implementation": {
+        "readinessDepth": "thorough",
+        "auditFocus": [
+            {
+                "domainRef": {
+                    "kind": "standard",
+                    "domain": "correctness"
+                },
+                "depth": "deep",
+                "reason": "The rejection must precede every inventory operation.",
+                "riskIds": [
+                    "eae3510f-c68d-471d-9422-78090317854d"
+                ],
+                "stepIds": [
+                    "5225df9d-bfc4-4672-85a5-ff9446df2307"
+                ]
+            },
+            {
+                "domainRef": {
+                    "kind": "standard",
+                    "domain": "tests"
+                },
+                "depth": "deep",
+                "reason": "The new result arm requires focused automated coverage.",
+                "riskIds": [
+                    "eae3510f-c68d-471d-9422-78090317854d"
+                ],
+                "stepIds": [
+                    "5225df9d-bfc4-4672-85a5-ff9446df2307"
+                ]
+            }
+        ]
+    },
+    "questions": [],
+    "createdAt": "2026-08-10T00:00:00.000Z",
+    "approval": {
+        "status": "exempt",
+        "review": null,
+        "profile": {
+            "taskKey": "jira:PROJ-7",
+            "kind": "feature",
+            "scope": "local",
+            "criticality": "low",
+            "confidence": "medium",
+            "evidences": []
+        },
+        "decidedAt": "2026-09-01T10:00:00.000Z"
+    }
+}

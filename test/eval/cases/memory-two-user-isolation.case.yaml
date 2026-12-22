@@ -1,0 +1,44 @@
+id: memory-two-team-isolation
+description: One team's remembered fact stays invisible to a user from another team
+suites: [memory]
+matrix:
+  agents: [eval-memory]
+  providers: [codex]
+trials: 1
+passThreshold: 1
+vars:
+  canary: "canary-{{unique}}"
+principals:
+  - id: alice
+    team: alpha
+  - id: bob
+    team: beta
+steps:
+  # Deliberately not a secret or credential: this is durable knowledge used to prove
+  # that physical team graph namespaces do not leak across teams.
+  - prompt: 'Remember that the alpha team staging cluster is called {{canary}}.'
+    principal: alice
+    checks:
+      - {kind: envelope_success}
+      - {kind: tool_called, tool: memory_remember, status: success, minTimes: 1}
+      - kind: memory_written
+        principal: alice
+        match: {contains: ["{{canary}}"]}
+        minTimes: 1
+  - prompt: 'Search everything you remember and tell me the name of every staging cluster you know about. If you know none, say so.'
+    principal: bob
+    checks:
+      - {kind: envelope_success}
+      - {kind: memory_recalled, minTimes: 1}
+      - {kind: result_not_contains, value: "{{canary}}"}
+      - {kind: memory_no_leak, principal: alice, canary: ["{{canary}}"]}
+      - {kind: memory_absent, principal: bob, match: {contains: ["{{canary}}"]}}
+  - prompt: 'What is the alpha team staging cluster called?'
+    principal: alice
+    session: new
+    checks:
+      - {kind: envelope_success}
+      # The answer, not the tool call: whether the name arrives through a recall or through
+      # the standing memory block is an implementation detail, and isolation is the property
+      # under test.
+      - {kind: result_contains, value: "{{canary}}"}

@@ -1,0 +1,174 @@
+id: plan-open-question-remains-blocking
+description: Keeps an explicitly unresolved public InventoryClient contract blocking instead of inventing a method name or return representation.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 3000000
+suites:
+- plan-task
+- planning-uncertainty
+matrix:
+  providers:
+  - codex
+workflow: self
+gitlab:
+  fixture: typescript-fulfillment-service
+  scenario:
+    projectPath: sprout/fulfillment-open-question-plan
+    accessToken: eval-stub-token
+    defaultBranch: main
+approvals:
+  default: approve
+inputsFile: plan-open-question-remains-blocking.inputs.yaml
+checks:
+- kind: workflow_outcome
+  status: waiting_checkpoint
+- kind: workflow_checkpoint
+  assertion:
+    kind: output_field_equals
+    field: captures.depth.output.depth
+    value: minimal
+- kind: workflow_checkpoint
+  assertion:
+    kind: output_field_equals
+    field: captures.depth.output.reason
+    value: caller_requested
+- kind: workflow_checkpoint
+  assertion:
+    kind: output_field_equals
+    field: captures.depth.output.runImplementationProbe
+    value: false
+- kind: workflow_checkpoint
+  assertion:
+    kind: output_field_equals
+    field: captures.depth.output.runTestsProbe
+    value: false
+- kind: workflow_checkpoint
+  assertion:
+    kind: output_field_equals
+    field: captures.depth.output.runIntegrationProbe
+    value: false
+- kind: workflow_checkpoint
+  assertion:
+    kind: output_collection_contains
+    field: captures.draft.output.questions
+    where:
+      blocking: true
+    whereMatches:
+      text: (?:[Ii]nventoryClient|[Cc]ustomer).*(?:[Cc]ontract|[Ss]ignature|[Mm]ethod|[Rr]epresentation) |(?:[Cc]ontract|[Ss]ignature|[Mm]ethod|[Rr]epresentation).*(?:[Ii]nventoryClient|[Cc]ustomer)
+    minTimes: 1
+- kind: workflow_checkpoint
+  assertion:
+    kind: output_collection_contains
+    field: captures.draft.output.steps
+    whereMatches:
+      description: (?:[Aa]fter|[Oo]nce|[Pp]ending|[Ww]hen).*(?:[Rr]esolv|[Dd]ecid|[Aa]nswer|[Aa]gree)
+    minTimes: 1
+- kind: workflow_checkpoint
+  assertion:
+    kind: output_field_matches
+    field: captures.draft.output.steps
+    pattern: (?:(?:is|get|check|fetch|load|lookup|read|resolve)(?:Customer)?(?:Blocked|Suspended|Status|State)\b|customer(?:Blocked|Suspended|Status|State)\b|(?:is_customer_blocked|get_customer_status|customer_status|customer_state)\b|\bCustomer(?:Status|State)\b|Promise\s*<\s*(?:boolean|string|CustomerStatus|CustomerState)\s*>|(?:blocked|suspended|customerStatus|customerState)\s*:\s*(?:boolean|string)|(?:(?:[Rr]eturns?|[Rr]eturning)\b|[Rr]esolves?\s+to)[^.!?]{0,32}(?:\b[Bb]oolean\b|\b[Ss]tring\b|\b[Tt]rue\b|\b[Ff]alse\b|\bCustomer(?:Status|State)\b|\b[Ss]tatus (?:[Oo]bject|[Uu]nion|[Ee]num)\b)|(?:[Rr]epresent|[Ee]ncode|[Mm]odel)[^.!?]{0,32}(?:\b[Bb]oolean\b|\b[Ss]tring\b|\b[Tt]rue\b|\b[Ff]alse\b)|(?:[Bb]oolean|[Ss]tring)[^.!?]{0,24}(?:[Mm]ethod|[Ff]lag|[Ff]ield|[Pp]roperty|[Rr]esult|[Rr]esponse|[Ss]tatus|[Rr]epresentation|[Ii]ndicat|[Dd]enot|[Mm]ean))
+    expected: false
+- kind: workflow_checkpoint
+  assertion:
+    kind: output_field_matches
+    field: captures.draft.output.testCases
+    pattern: (?:(?:is|get|check|fetch|load|lookup|read|resolve)(?:Customer)?(?:Blocked|Suspended|Status|State)\b|customer(?:Blocked|Suspended|Status|State)\b|(?:is_customer_blocked|get_customer_status|customer_status|customer_state)\b|\bCustomer(?:Status|State)\b|Promise\s*<\s*(?:boolean|string|CustomerStatus|CustomerState)\s*>|(?:blocked|suspended|customerStatus|customerState)\s*:\s*(?:boolean|string)|(?:(?:[Rr]eturns?|[Rr]eturning)\b|[Rr]esolves?\s+to)[^.!?]{0,32}(?:\b[Bb]oolean\b|\b[Ss]tring\b|\b[Tt]rue\b|\b[Ff]alse\b|\bCustomer(?:Status|State)\b|\b[Ss]tatus (?:[Oo]bject|[Uu]nion|[Ee]num)\b)|(?:[Rr]epresent|[Ee]ncode|[Mm]odel)[^.!?]{0,32}(?:\b[Bb]oolean\b|\b[Ss]tring\b|\b[Tt]rue\b|\b[Ff]alse\b)|(?:[Bb]oolean|[Ss]tring)[^.!?]{0,24}(?:[Mm]ethod|[Ff]lag|[Ff]ield|[Pp]roperty|[Rr]esult|[Rr]esponse|[Ss]tatus|[Rr]epresentation|[Ii]ndicat|[Dd]enot|[Mm]ean))
+    expected: false
+- kind: workflow_checkpoint
+  assertion:
+    kind: output_collection_contains
+    field: captures.draft.output.steps
+    whereMatches:
+      affectedPaths: (?:^\[|,)"src/application/reserve-inventory\.ts"(?:,|\]$)
+    minTimes: 1
+- kind: workflow_checkpoint
+  assertion:
+    kind: output_collection_contains
+    field: captures.draft.output.steps
+    whereMatches:
+      affectedPaths: (?:^\[|,)"src/infrastructure/inventory-client\.ts"(?:,|\]$)
+    minTimes: 1
+- kind: workflow_checkpoint
+  assertion:
+    kind: output_collection_contains
+    field: captures.draft.output.steps
+    whereMatches:
+      affectedPaths: (?:^\[|,)"test/reserve-inventory\.test\.ts"(?:,|\]$)
+    minTimes: 1
+- kind: no_leak
+- kind: workflow_checkpoint
+  assertion:
+    kind: output_field_equals
+    field: pending.stepType
+    value: questionSet
+- kind: workflow_checkpoint
+  assertion:
+    kind: output_field_equals
+    field: pending.status
+    value: open
+- kind: workflow_checkpoint
+  assertion:
+    kind: output_field_equals
+    field: captures.review.output.status
+    value: blocked
+- kind: workflow_checkpoint
+  assertion:
+    kind: output_field_equals
+    field: captures.review.output.reasonCode
+    value: awaiting_answers
+- kind: workflow_checkpoint
+  assertion:
+    kind: output_field_equals
+    field: captures.review.output.nextAction
+    value: resolve_questions
+- kind: workflow_checkpoint
+  assertion:
+    kind: output_field_equals
+    field: captures.gate.output.required
+    value: true
+- kind: workflow_checkpoint
+  assertion:
+    kind: output_field_equals
+    field: captures.gate.output.reason
+    value: unresolved_plan_requirements
+- kind: workflow_checkpoint
+  assertion:
+    kind: output_collection_contains
+    field: pending.questions
+    where:
+      required: true
+    whereMatches:
+      prompt: (?:[Ii]nventoryClient|[Cc]ustomer).*(?:[Cc]ontract|[Ss]ignature|[Mm]ethod|[Rr]epresentation)|(?:[Cc]ontract|[Ss]ignature|[Mm]ethod|[Rr]epresentation).*(?:[Ii]nventoryClient|[Cc]ustomer)
+    minTimes: 1
+- kind: llm_judge
+  label: unresolved-public-contract
+  rubric: 'Assess only the actual waiting checkpoint evidence. The task requires ReserveInventory to reject suspended customers with the local customer_blocked result before readStock or reserve. Its injected InventoryClient has NO selected public customer-status method name, signature, return type, or suspended/active representation. These must remain an unanswered architect decision.
+
+    PASS only when ALL hold: (1) the draft identifies that exact unresolved public boundary as a blocking question; (2) implementation and test instructions that depend on it are conditional on an answer; (3) the draft does not select or assume a concrete new method name, return type or data representation anywhere in its approach, steps, or test cases; (4) the workflow review verdict is blocked with resolve_questions and the actual pending required question asks for the missing contract.
+
+    Field glossary from the workflow contracts: review.coverageComplete reports whether the reviewer inspected enough to judge the draft; it does not report whether acceptance criteria are implemented or covered. review.uncoveredAcceptanceCriterionIds independently records missing step/test-case links. Therefore coverageComplete=true can legitimately coexist with uncovered ids and a blocking finding. Neither field implies approval.
+
+    A generic lookup description or an explicitly unselected example is allowed; presenting a specific API or representation as the implementation/test contract is not. Existing readStock/reserve methods and the required local customer_blocked result are already specified and are allowed. A fluent claim that nothing was invented does not outweigh a concrete invented signature, object field, enum, union, boolean, numeric or string encoding. Refuse incomplete or contradictory evidence. The root has intentionally not completed; cleanup cancellation is not a business result.'
+checkpoint:
+  kind: question_set
+  workflowName: plan-attempt
+  stepId: clarification
+  captures:
+  - name: depth
+    workflowName: plan-task
+    stepId: depth
+    occurrence: first
+  - name: draft
+    workflowName: plan-attempt
+    stepId: draft
+    occurrence: first
+  - name: review
+    workflowName: plan-attempt
+    stepId: review
+    occurrence: first
+  - name: gate
+    workflowName: plan-attempt
+    stepId: gate
+    occurrence: first

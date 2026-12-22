@@ -1,0 +1,51 @@
+{
+  "name": "@sprout/jira",
+  "version": "3.0.0",
+  "description": "Sprout Jira integration package.",
+  "license": "UNLICENSED",
+  "type": "commonjs",
+  "main": "./dist/main.cjs",
+  "types": "./dist/main.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/main.d.ts",
+      "require": "./dist/main.cjs",
+      "default": "./dist/main.cjs"
+    },
+    "./contracts": {
+      "types": "./dist/contracts/index.d.ts",
+      "require": "./dist/contracts/index.cjs",
+      "default": "./dist/contracts/index.cjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "agents",
+    "workflows"
+  ],
+  "scripts": {
+    "clean": "node ../../scripts/package-modules/build-nest-package.mjs --package . --clean",
+    "typecheck": "tsc -p tsconfig.build.json --noEmit",
+    "build": "node ../../scripts/package-modules/build-nest-package.mjs --package .",
+    "test": "npm run build && TS_NODE_PROJECT=tsconfig.test.json node -r ts-node/register/transpile-only --test --test-concurrency=${TEST_CONCURRENCY:-8} 'test/**/*.test.ts'",
+    "prepack": "npm run build",
+    "pack:check": "npm run build && node ../../scripts/package-modules/build-nest-package.mjs --package . --check && node ../../scripts/package-modules/build-nest-package.mjs --package . --pack-dry-run"
+  },
+  "dependencies": {
+    "@sprout/confluence": "^3.0.0",
+    "@sprout/core": "^3.0.0",
+    "@sprout/scm": "^3.0.0",
+    "axios": "^1.19.0",
+    "jira.js": "^5.2.2"
+  },
+  "peerDependencies": {
+    "@nestjs/common": "^11.1.19",
+    "@sprout/sdk": "^1.0.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

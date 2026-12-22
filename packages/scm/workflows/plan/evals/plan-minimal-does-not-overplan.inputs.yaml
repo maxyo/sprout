@@ -1,0 +1,34 @@
+task:
+  key: 'eval:plan-minimal-does-not-overplan'
+  title: Clarify the injected-client convention in the README
+  description: >-
+    Update the repository README so it explicitly says that application
+    services receive infrastructure clients through constructor injection and
+    never construct those clients themselves. This is documentation-only and
+    must not change runtime behavior.
+  target: null
+  acceptanceCriteria:
+    - id: b0653576-c8da-4c22-971a-8b20446627df
+      description: >-
+        README explicitly documents constructor injection as the required way
+        application services receive infrastructure clients.
+      verification: Read README.md and confirm the convention is stated unambiguously.
+  requirements:
+    - id: 1c2b039b-88b4-4f85-b148-b66980431d46
+      text: Preserve the existing README structure and terminology.
+  constraints:
+    - id: f65fa077-4274-4937-940f-259de8b4ba51
+      text: Change README.md only; do not modify source, tests, package metadata or compiler configuration.
+  decisions: []
+  dependencies: []
+  references: []
+  artifacts: []
+  openQuestions: []
+repository: '{{projectPath}}'
+baseRef: main
+documents: []
+notes: ''
+repositoryContext:
+  related: []
+  gaps: []
+researchDepth: minimal

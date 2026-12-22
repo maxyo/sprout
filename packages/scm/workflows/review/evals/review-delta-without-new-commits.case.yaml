@@ -1,0 +1,196 @@
+id: review-delta-without-new-commits
+description: >-
+  A real initial review approves and remembers the exact head and audit context.
+  Two new discussions are then appended without changing the repository. A delta
+  launch resolves the already implemented request, keeps the new unmet request
+  open, and does not audit or approve the branch a second time.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 2400000
+suites:
+  - review
+  - review-discussions
+matrix:
+  providers: [codex]
+workflow: self
+gitlab:
+  fixture: typescript-fulfillment-service
+  patches:
+    - tests-untested-branch.patch
+    - tests-complete-blocked-coverage.patch
+  scenario:
+    projectPath: sprout/fulfillment
+    accessToken: eval-stub-token
+    mergeRequest:
+      iid: 7
+      title: Reject reservations for blocked customers
+      description: >-
+        Adds a customer_blocked arm to ReservationResult so blocked customers are
+        rejected before stock is read.
+      sourceBranch: feature
+      targetBranch: main
+    pipelines:
+      - id: 1
+        status: success
+    discussions: []
+  afterPreludeDiscussions:
+    - id: discussion-resolved-by-change
+      notes:
+        - body: >-
+            Please reject blocked customers before reading stock, otherwise the
+            inventory client is called for nothing.
+    - id: discussion-still-open
+      notes:
+        - body: >-
+            Please reject an order with an empty customerId before reading
+            stock, and add a focused test for that new validation rule.
+approvals:
+  default: approve
+prelude:
+  inputs:
+    mode: diff
+    actions: apply
+    change: &change
+      provider: gitlab
+      repository: '{{projectPath}}'
+      changeNumber: 7
+    plan: &plan
+      domains: [correctness, tests]
+    publication: &publication
+      maxAdvisoryComments: 0
+  evidence:
+    memoryEntities: [ScmReviewRecord, ScmRepository]
+    steps:
+      - workflowName: review
+        stepId: review-record
+        required: true
+        inputFields: [candidates]
+        outputFields: [entries, relations]
+  checks:
+    - {kind: envelope_success}
+    - {kind: workflow_outcome, status: completed}
+    - {kind: workflow_evidence_complete}
+    - {kind: output_field_equals, field: review.status, value: approved}
+    - {kind: output_field_equals, field: approval.status, value: applied}
+    - {kind: gitlab_stub_no_discussion_mutations}
+    - {kind: gitlab_stub_no_repository_mutations}
+    - kind: workflow_step_output_collection_contains
+      stepId: review-record
+      field: entries
+      where:
+        entity: ScmReviewRecord
+        data.provider: gitlab
+        data.repository: '{{projectPath}}'
+        data.changeNumber: 7
+        data.headSha: '{{headSha}}'
+        data.status: approved
+      whereMatches:
+        data.contextHash: '^sha256:[0-9a-f]{64}$'
+      minTimes: 1
+      maxTimes: 1
+    - kind: workflow_memory_contains
+      entity: ScmReviewRecord
+      where:
+        data.provider: gitlab
+        data.repository: '{{projectPath}}'
+        data.changeNumber: 7
+        data.headSha: '{{headSha}}'
+        data.status: approved
+      minTimes: 1
+      maxTimes: 1
+    - {kind: no_leak}
+evidence:
+  memoryEntities: [ScmReviewRecord]
+  steps:
+    - workflowName: review
+      stepId: review-baseline
+      required: true
+      outputFields: [lastReviewedHeadSha, source]
+inputs:
+  mode: delta
+  change: *change
+  plan: *plan
+  publication: *publication
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: workflow_step_output_equals
+    stepId: checkout-ready
+    field: storage.name
+    value: scm-workspace
+  - kind: output_field_equals
+    field: status
+    value: published
+  - kind: output_field_equals
+    field: reasonCode
+    value: discussions_triaged
+  - {kind: workflow_evidence_complete}
+  - {kind: workflow_agent_call_count, workflowName: audit, minTimes: 0, maxTimes: 0}
+  - kind: workflow_step_output_equals
+    stepId: review-baseline
+    field: source
+    value: remembered
+  - kind: workflow_step_output_equals
+    stepId: review-baseline
+    field: lastReviewedHeadSha
+    value: '{{headSha}}'
+  # Two open discussions fit in one triage batch, and the batch is the whole set.
+  - kind: workflow_step_output_collection_contains
+    stepId: discussion-batches
+    field: batches
+    where:
+      start: 0
+    minTimes: 1
+    maxTimes: 1
+  # With the head already reviewed there is no new code to read, so the run
+  # reacts to the existing conversation instead of auditing the branch again.
+  - kind: output_field_equals
+    field: review
+    value: null
+  - kind: output_field_equals
+    field: publication
+    value:
+      status: skipped
+      reasonCode: review_not_requested
+      errorCode: null
+      errorMessage: null
+      actionRefs: []
+  - kind: output_field_equals
+    field: discussionResolution.status
+    value: applied
+  - kind: output_field_equals
+    field: discussionResolution.reasonCode
+    value: discussion_resolution_completed
+  - kind: output_collection_contains
+    field: discussionResolution.actionRefs
+    where:
+      actionId: invoke
+      toolId: resolve_pull_request_thread
+    minTimes: 1
+    maxTimes: 1
+  - kind: output_field_equals
+    field: discussionReplies
+    value:
+      status: skipped
+      reasonCode: discussion_reply_skipped
+      errorCode: null
+      errorMessage: null
+      actionRefs: []
+  - kind: output_field_equals
+    field: approval
+    value:
+      status: skipped
+      reasonCode: review_not_requested
+      errorCode: null
+      errorMessage: null
+      actionRefs: []
+  # The fixed behavior discussion is resolved; the new validation request remains
+  # open. Zero published notes proves this mode neither publishes a review nor
+  # replies to a discussion that still requires a code change.
+  - kind: gitlab_stub_discussion_state
+    resolvedDiscussionIds:
+      - discussion-resolved-by-change
+    publishedNoteCount: 0
+  - kind: no_leak

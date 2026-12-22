@@ -1,0 +1,98 @@
+id: jira-plan-full-cycle-reviewed
+description: >-
+  The complete Jira planning path reads the issue and linked design, checks out
+  the fixture for the planner and independent reviewer, and publishes one plan
+  with an approved review. review: always must not be satisfied by an exemption.
+  Repository checkouts and the Jira/Confluence writes use controlled fixtures.
+type: workflow
+status: active
+trials: 1
+passThreshold: 1
+timeoutMs: 3000000
+suites:
+  - jira-plan
+matrix:
+  providers: [codex]
+workflow: self
+gitlab:
+  fixture: typescript-fulfillment-service
+  scenario:
+    projectPath: sprout/fulfillment-jira-plan
+    accessToken: eval-stub-token
+    defaultBranch: main
+jira:
+  project: FUL
+  issues:
+    - key: FUL-501
+      summary: Reject reservations for blocked customers
+      description: >-
+        ReserveInventory must stop creating reservations for customers the
+        inventory service reports as blocked, and the rejection has to be
+        visible to the caller. Keep InventoryClient injected.
+      remoteLinks:
+        - title: Fulfillment reservation design
+          url: 'https://confluence.invalid/wiki/spaces/FUL/pages/9001/reservation-design'
+confluence:
+  spaceKey: FUL
+  pages:
+    - id: '9001'
+      title: Fulfillment reservation design
+      body: Reservations are rejected for blocked customers at the client boundary.
+      bodyFormat: plain
+approvals:
+  default: approve
+inputs:
+  issueKey: FUL-501
+  repository: sprout/fulfillment-jira-plan
+  baseRef: main
+  requireAcceptanceCriteria: false
+  researchDepth: standard
+  review: always
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_field_equals
+    field: status
+    value: published
+  - kind: output_field_equals
+    field: reasonCode
+    value: plan_published
+  - kind: output_field_equals
+    field: publication.status
+    value: applied
+  # A forced gate must be satisfied by a real verdict, never by the exemption.
+  - kind: output_field_equals
+    field: plan.approval.status
+    value: approved
+  - kind: output_field_equals
+    field: plan.approval.review.status
+    value: approved
+  # Intake owns the repository set and the documents, and hands back the primary
+  # repository the caller supplied rather than a repository of its own choosing.
+  - kind: workflow_step_output_equals
+    stepId: intake
+    field: primaryRepository.repository
+    value: sprout/fulfillment-jira-plan
+  - kind: workflow_step_output_collection_contains
+    stepId: intake
+    field: documents.documents
+    whereMatches:
+      title: 'reservation design'
+    minTimes: 1
+  # The published block is the plan, structured, with the decision stated.
+  - kind: jira_stub_issue_description_contains
+    issueKey: FUL-501
+    pattern: 'Approach'
+  - kind: jira_stub_issue_description_contains
+    issueKey: FUL-501
+    pattern: 'reviewed and approved'
+  # The description is edited once. Comparing its own subtree is what makes a
+  # repeat run a no-op instead of a notification storm.
+  - kind: jira_stub_mutation_count
+    mutation: description_upsert
+    exact: 1
+  - kind: jira_stub_mutation_count
+    mutation: comment
+    exact: 0
+  - kind: no_leak

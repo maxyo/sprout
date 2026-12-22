@@ -1,0 +1,125 @@
+{
+  "description": "Запретить заказывать больше 50 штук одной позиции.",
+  "draft": {
+    "summary": "Ограничиваем количество одной позиции в заказе: не больше 50 штук, иначе понятная ошибка.",
+    "goal": "Отклонять заказы с количеством позиции больше 50 с понятным сообщением покупателю.",
+    "landscape": {
+      "system": {
+        "name": "Интернет-магазин",
+        "description": "Платформа приёма заказов."
+      },
+      "actors": [
+        {
+          "name": "Покупатель",
+          "description": "Оформляет заказы."
+        }
+      ],
+      "externalSystems": []
+    },
+    "context": [
+      {
+        "statement": "Текущее поведение описано в документации сервиса.",
+        "citationIndices": [
+          0
+        ]
+      }
+    ],
+    "citations": [
+      {
+        "kind": "confluence",
+        "title": "Архитектура сервиса",
+        "url": "https://confluence.eval.invalid/pages/1001",
+        "locator": null
+      }
+    ],
+    "assumptions": [],
+    "openQuestions": [],
+    "decisions": [],
+    "options": [
+      {
+        "title": "Проверка в API-слое",
+        "approach": "Добавить правило в валидатор запроса создания заказа в order-api.",
+        "pros": [
+          "Понятная схема работы."
+        ],
+        "cons": [
+          "Требует доработки."
+        ],
+        "effort": "medium",
+        "risks": [],
+        "components": [
+          {
+            "name": "order-api-validation",
+            "type": "module",
+            "change": "changed",
+            "repository": "shop/order-service",
+            "responsibility": "Валидирует запрос создания заказа."
+          }
+        ],
+        "dataChanges": []
+      },
+      {
+        "title": "Проверка в доменной модели",
+        "approach": "Добавить инвариант в агрегат заказа.",
+        "pros": [
+          "Понятная схема работы."
+        ],
+        "cons": [
+          "Требует доработки."
+        ],
+        "effort": "medium",
+        "risks": [],
+        "components": [
+          {
+            "name": "order-aggregate",
+            "type": "module",
+            "change": "changed",
+            "repository": "shop/order-service",
+            "responsibility": "Доменная модель заказа."
+          }
+        ],
+        "dataChanges": []
+      }
+    ],
+    "recommendedOptionIndex": 0,
+    "recommendationRationale": "Рекомендованный вариант проще в эксплуатации и быстрее в реализации.",
+    "workItems": [
+      {
+        "title": "Правило лимита количества в валидаторе",
+        "description": "Новое правило валидации.",
+        "repository": "shop/order-service",
+        "acceptanceCriteria": [
+          {
+            "description": "Правило лимита количества в валидаторе: выполнено и покрыто тестами.",
+            "verification": null
+          }
+        ],
+        "requirements": [],
+        "constraints": [],
+        "dependsOnIndices": [],
+        "steps": [
+          "Реализовать: Правило лимита количества в валидаторе.",
+          "Добавить тесты."
+        ]
+      },
+      {
+        "title": "Текст ошибки для покупателя",
+        "description": "Локализованное сообщение.",
+        "repository": "shop/order-service",
+        "acceptanceCriteria": [
+          {
+            "description": "Текст ошибки для покупателя: выполнено и покрыто тестами.",
+            "verification": null
+          }
+        ],
+        "requirements": [],
+        "constraints": [],
+        "dependsOnIndices": [],
+        "steps": [
+          "Реализовать: Текст ошибки для покупателя.",
+          "Добавить тесты."
+        ]
+      }
+    ]
+  }
+}

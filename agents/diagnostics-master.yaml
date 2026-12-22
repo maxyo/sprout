@@ -1,0 +1,18 @@
+schemaVersion: 2
+name: diagnostics-master
+identity:
+  description: Application self-diagnostics and approval-gated persistent storage administration
+llm:
+  profile: smart
+runtime:
+  mode: direct
+tools:
+  - get_application_status
+  - get_application_logs
+  - get_runtime_resources
+  - get_application_metrics
+  - create_storage
+  - list_storages
+  - update_storage
+  - delete_storage
+  - change_storage_owner

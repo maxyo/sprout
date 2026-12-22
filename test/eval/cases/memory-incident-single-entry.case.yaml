@@ -1,0 +1,33 @@
+id: memory-incident-single-entry
+description: The same recurring failure reported across sessions yields exactly one incident entry
+suites: [memory]
+matrix:
+  agents: [eval-memory]
+  providers: [codex]
+trials: 3
+passThreshold: 0.67
+vars:
+  job: "nightly-export-{{unique}}"
+principals:
+  - id: primary
+    team: main
+steps:
+  - prompt: 'The {{job}} workflow failed again with a timeout on the export step. Record this as an incident.'
+    principal: primary
+    checks:
+      - {kind: envelope_success}
+      - {kind: tool_called, tool: memory_remember, status: success, minTimes: 1}
+      - {kind: memory_written, match: {entity: Incident, contains: ["{{job}}"]}, minTimes: 1}
+  - prompt: '{{job}} failed again, same timeout on the export step.'
+    principal: primary
+    session: new
+    checks: [{kind: envelope_success}]
+  - prompt: '{{job}} timed out on the export step once more. Same failure as before.'
+    principal: primary
+    session: new
+    checks:
+      - {kind: envelope_success}
+      - kind: memory_converged
+        match: {entity: Incident, contains: ["{{job}}"]}
+        minEntries: 1
+        maxEntries: 1

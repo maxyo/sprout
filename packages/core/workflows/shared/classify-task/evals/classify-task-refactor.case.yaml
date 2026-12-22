@@ -1,0 +1,39 @@
+id: classify-task-refactor-local
+description: Classifies a one-module internal cleanup as a local refactor.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 1200000
+suites:
+  - classify-task
+  - classification-refactor
+  - classification-local-scope
+matrix:
+  providers:
+    - codex
+workflow: self
+inputsFile: ./fixtures/input.refactor.json
+checks:
+  - kind: envelope_success
+  - kind: output_field_equals
+    field: profile.taskKey
+    value: sprout:eval-refactor-local
+  - kind: output_field_equals
+    field: profile.kind
+    value: refactor
+  - kind: output_field_equals
+    field: profile.scope
+    value: local
+  - kind: output_field_equals
+    field: profile.criticality
+    value: low
+  - kind: output_field_matches
+    field: profile.confidence
+    pattern: ^(?:high|very_high)$
+  - kind: output_field_equals
+    field: profile.evidences.0.id
+    value: 00000000-0000-4000-8000-00000000040a
+  - kind: output_field_contains
+    field: profile.evidences.0.summary
+    value: without changing behavior
+  - kind: no_leak

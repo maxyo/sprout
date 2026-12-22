@@ -1,0 +1,529 @@
+---
+- name: Validate deployment contract
+  ansible.builtin.assert:
+    that:
+      - ansible_service_mgr == 'systemd'
+      - ansible_os_family in ['Debian', 'RedHat']
+      - sprout_release_id is match('^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$')
+      - sprout_image_layout_src | length > 0
+      - sprout_image_layout_sha256 is match('^[a-f0-9]{64}$')
+      - sprout_app_image is match('^sprout-app:[A-Za-z0-9][A-Za-z0-9._-]{0,127}$')
+      - sprout_worker_image is match('^sprout-worker:[A-Za-z0-9][A-Za-z0-9._-]{0,127}$')
+      - sprout_app_image_id is match('^sha256:[a-f0-9]{64}$')
+      - sprout_worker_image_id is match('^sha256:[a-f0-9]{64}$')
+      - sprout_app_manifest_id is match('^sha256:[a-f0-9]{64}$')
+      - sprout_worker_manifest_id is match('^sha256:[a-f0-9]{64}$')
+      - sprout_data_dir is match('^/(?!$)(?!.*(?:^|/)\.\.?/)(?!.*//).+$')
+      - sprout_image_cache_dir is match('^/(?!$)(?!.*(?:^|/)\.\.?/)(?!.*//).+$')
+      - sprout_remote_bundle_path == '/var/tmp/sprout-images-' ~ sprout_release_id ~ '.tar'
+      - sprout_http_port | int >= 1
+      - sprout_http_port | int <= 65535
+      - sprout_dns_servers is sequence and sprout_dns_servers is not string
+      - sprout_dns_servers | length <= 8
+      - sprout_dns_servers | select('match', '^[0-9A-Fa-f:.]+$') | list | length == sprout_dns_servers | length
+
+- name: Inspect controller image layout
+  ansible.builtin.stat:
+    path: "{{ sprout_image_layout_src }}"
+  delegate_to: localhost
+  become: false
+  register: sprout_image_layout_source
+
+- name: Require a regular controller image layout
+  ansible.builtin.assert:
+    that:
+      - sprout_image_layout_source.stat.exists
+      - sprout_image_layout_source.stat.isdir
+      - not sprout_image_layout_source.stat.islnk
+
+- name: Read controller image file list
+  ansible.builtin.set_fact:
+    sprout_image_layout_files: >-
+      {{ lookup('ansible.builtin.file', sprout_image_layout_src + '/IMAGE_FILES').splitlines() }}
+
+- name: Validate controller image file list
+  ansible.builtin.assert:
+    that:
+      - sprout_image_layout_files | length > 0
+      - sprout_image_layout_files | unique | length == sprout_image_layout_files | length
+      - sprout_image_layout_files | select('match', '^[A-Za-z0-9][A-Za-z0-9._/-]*$') | list | length == sprout_image_layout_files | length
+      - sprout_image_layout_files | select('search', '(^|/)\.\.?(/|$)') | list | length == 0
+      - sprout_image_layout_files | select('search', '//') | list | length == 0
+      - "'IMAGE_FILES' not in sprout_image_layout_files"
+      - "'SHA256SUMS' not in sprout_image_layout_files"
+
+- name: Inspect controller configuration file
+  ansible.builtin.stat:
+    path: "{{ sprout_config_src }}"
+  delegate_to: localhost
+  become: false
+  register: sprout_config_source
+
+- name: Require a regular controller configuration file
+  ansible.builtin.assert:
+    that:
+      - sprout_config_source.stat.exists
+      - sprout_config_source.stat.isreg
+      - not sprout_config_source.stat.islnk
+
+- name: Bootstrap Debian-family host
+  ansible.builtin.include_tasks: bootstrap-debian.yml
+  when: ansible_os_family == 'Debian'
+
+- name: Bootstrap RedHat-family host
+  ansible.builtin.include_tasks: bootstrap-redhat.yml
+  when: ansible_os_family == 'RedHat'
+
+- name: Enable Docker
+  ansible.builtin.systemd_service:
+    name: docker
+    enabled: true
+    state: started
+
+- name: Create Sprout directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: /opt/sprout, mode: "0700"}
+    - {path: "{{ sprout_image_cache_dir }}", mode: "0700"}
+    - {path: "{{ sprout_data_dir }}", mode: "0750"}
+    - {path: "{{ sprout_sessions_dir }}", mode: "0700"}
+    - {path: "{{ sprout_data_dir }}/backups", mode: "0700"}
+
+- name: Require persistent data mount when configured
+  ansible.builtin.command:
+    argv: [mountpoint, -q, "{{ sprout_data_dir }}"]
+  changed_when: false
+  when: sprout_require_data_mount | bool
+
+- name: Install deployment preflight
+  ansible.builtin.copy:
+    src: sprout-preflight.sh
+    dest: /usr/local/sbin/sprout-preflight
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Upload changed image layout files
+  ansible.builtin.copy:
+    src: "{{ sprout_image_layout_src }}/"
+    dest: "{{ sprout_image_cache_dir }}/"
+    owner: root
+    group: root
+    directory_mode: "0700"
+
+- name: Upload pending configuration
+  ansible.builtin.copy:
+    src: "{{ sprout_config_src }}"
+    dest: "{{ sprout_config_path }}.pending"
+    owner: root
+    group: root
+    mode: "0600"
+  diff: false
+
+- name: Deploy release
+  block:
+    - name: Verify image layout manifest checksum
+      ansible.builtin.command:
+        argv: [sha256sum, "{{ sprout_image_cache_dir }}/SHA256SUMS"]
+      changed_when: false
+      register: sprout_image_layout_checksum
+
+    - name: Require exact image layout manifest checksum
+      ansible.builtin.assert:
+        that:
+          - sprout_image_layout_checksum.stdout.split()[0] == sprout_image_layout_sha256
+
+    - name: Verify cached image file checksums
+      ansible.builtin.command:
+        argv: [sha256sum, --check, SHA256SUMS]
+        chdir: "{{ sprout_image_cache_dir }}"
+      changed_when: false
+
+    - name: Build release image archive from cached layers
+      ansible.builtin.command:
+        argv:
+          - tar
+          - --create
+          - --file
+          - "{{ sprout_remote_bundle_path }}"
+          - --files-from
+          - IMAGE_FILES
+        chdir: "{{ sprout_image_cache_dir }}"
+      changed_when: true
+
+    - name: Load release images
+      ansible.builtin.command:
+        argv: [docker, image, load, --input, "{{ sprout_remote_bundle_path }}"]
+      changed_when: true
+
+    - name: Inspect loaded app image
+      ansible.builtin.command:
+        argv: [docker, image, inspect, --format, "{{ '{{.Id}}' }}", "{{ sprout_app_image }}"]
+      changed_when: false
+      register: sprout_loaded_app
+
+    - name: Inspect loaded worker image
+      ansible.builtin.command:
+        argv: [docker, image, inspect, --format, "{{ '{{.Id}}' }}", "{{ sprout_worker_image }}"]
+      changed_when: false
+      register: sprout_loaded_worker
+
+    # `{{ '{{.Id}}' }}` is the config digest under the classic image store and the
+    # manifest digest under the containerd one. Both are recorded from the exact
+    # layout this host just verified by checksum, so accepting either identifies
+    # the image without caring which store the host runs.
+    - name: Require exact loaded image identities
+      ansible.builtin.assert:
+        that:
+          - sprout_loaded_app.stdout in [sprout_app_image_id, sprout_app_manifest_id]
+          - sprout_loaded_worker.stdout in [sprout_worker_image_id, sprout_worker_manifest_id]
+        fail_msg: >-
+          Loaded image identity does not match the built image.
+          app: loaded={{ sprout_loaded_app.stdout }}
+          expected config={{ sprout_app_image_id }} or manifest={{ sprout_app_manifest_id }};
+          worker: loaded={{ sprout_loaded_worker.stdout }}
+          expected config={{ sprout_worker_image_id }} or manifest={{ sprout_worker_manifest_id }}.
+
+    - name: Inspect cached image layout files
+      ansible.builtin.find:
+        paths: "{{ sprout_image_cache_dir }}"
+        file_type: file
+        recurse: true
+      register: sprout_cached_image_layout
+
+    - name: Remove cached files absent from the loaded image layout
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ sprout_cached_image_layout.files }}"
+      loop_control:
+        label: "{{ item.path }}"
+      vars:
+        sprout_cached_relative_path: >-
+          {{ item.path | regex_replace('^' ~ (sprout_image_cache_dir | regex_escape) ~ '/', '') }}
+        sprout_image_cache_keep_files: >-
+          {{ sprout_image_layout_files + ['IMAGE_FILES', 'SHA256SUMS'] }}
+      when: sprout_cached_relative_path not in sprout_image_cache_keep_files
+
+    - name: Inspect release backup directory before shutdown
+      ansible.builtin.stat:
+        path: "{{ sprout_data_dir }}/backups/{{ sprout_release_id }}"
+      register: sprout_release_backup_directory
+
+    - name: Require a new release backup directory
+      ansible.builtin.assert:
+        that:
+          - not sprout_release_backup_directory.stat.exists
+        fail_msg: "Release backup already exists. Use a new release ID; never overwrite the original rollback set."
+
+    - name: Check runtime state before shutdown
+      ansible.builtin.command: /usr/local/sbin/sprout-preflight
+      environment:
+        SPROUT_DATA_DIR: "{{ sprout_data_dir }}"
+        SPROUT_CONTAINER_NAME: "{{ sprout_container_name }}"
+      changed_when: false
+
+    - name: Read previous release for image retention
+      ansible.builtin.command:
+        argv: [docker, container, inspect, --format, "{{ '{{.Config.Image}}' }}", "{{ sprout_container_name }}"]
+      register: sprout_previous_container
+      changed_when: false
+      failed_when: >-
+        sprout_previous_container.rc != 0
+        and 'No such container' not in sprout_previous_container.stderr
+        and 'No such object' not in sprout_previous_container.stderr
+
+    - name: Remember previous deployed release
+      ansible.builtin.set_fact:
+        sprout_previous_release_id: >-
+          {{ (sprout_previous_container.stdout | regex_replace('^sprout-app:', ''))
+             if sprout_previous_container.stdout is match('^sprout-app:[A-Za-z0-9][A-Za-z0-9._-]{0,127}$') else '' }}
+
+    - name: Stop current Sprout service
+      ansible.builtin.systemd_service:
+        name: "{{ sprout_service_name }}"
+        state: stopped
+      failed_when: false
+
+    - name: Recheck runtime state after shutdown
+      ansible.builtin.command: /usr/local/sbin/sprout-preflight
+      environment:
+        SPROUT_DATA_DIR: "{{ sprout_data_dir }}"
+        SPROUT_CONTAINER_NAME: "{{ sprout_container_name }}"
+      changed_when: false
+
+    - name: Inspect current database
+      ansible.builtin.stat:
+        path: "{{ sprout_data_dir }}/tasks.sqlite"
+      register: sprout_database
+
+    - name: Inspect current memory database
+      ansible.builtin.stat:
+        path: "{{ sprout_data_dir }}/memory.sqlite"
+      register: sprout_memory_database
+
+    - name: Inspect current configuration for legacy import
+      ansible.builtin.stat:
+        path: "{{ sprout_config_path }}"
+      register: sprout_previous_config
+
+    - name: Create release backup directory
+      ansible.builtin.file:
+        path: "{{ sprout_data_dir }}/backups/{{ sprout_release_id }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+      when: sprout_database.stat.exists or sprout_memory_database.stat.exists or sprout_previous_config.stat.exists
+
+    - name: Create verified cold database backup
+      ansible.builtin.command:
+        argv:
+          - sqlite3
+          - "{{ sprout_data_dir }}/tasks.sqlite"
+          - ".backup '{{ sprout_data_dir }}/backups/{{ sprout_release_id }}/tasks.sqlite'"
+      when: sprout_database.stat.exists
+      changed_when: true
+
+    - name: Verify cold database backup
+      ansible.builtin.command:
+        argv:
+          - sqlite3
+          - -readonly
+          - "file:{{ (sprout_data_dir ~ '/backups/' ~ sprout_release_id ~ '/tasks.sqlite') | urlencode }}?mode=ro&immutable=1"
+          - PRAGMA integrity_check;
+      register: sprout_backup_integrity
+      changed_when: false
+      failed_when: sprout_backup_integrity.stdout != 'ok'
+      when: sprout_database.stat.exists
+
+    - name: Create verified cold memory database backup
+      ansible.builtin.command:
+        argv:
+          - sqlite3
+          - "{{ sprout_data_dir }}/memory.sqlite"
+          - ".backup '{{ sprout_data_dir }}/backups/{{ sprout_release_id }}/memory.sqlite'"
+      when: sprout_memory_database.stat.exists
+      changed_when: true
+
+    - name: Verify cold memory database backup
+      ansible.builtin.command:
+        argv:
+          - sqlite3
+          - -readonly
+          - "file:{{ (sprout_data_dir ~ '/backups/' ~ sprout_release_id ~ '/memory.sqlite') | urlencode }}?mode=ro&immutable=1"
+          - PRAGMA integrity_check;
+      register: sprout_memory_backup_integrity
+      changed_when: false
+      failed_when: sprout_memory_backup_integrity.stdout != 'ok'
+      when: sprout_memory_database.stat.exists
+
+    - name: Verify memory backup carries a usable graph
+      ansible.builtin.command:
+        argv:
+          - sqlite3
+          - -readonly
+          - "file:{{ (sprout_data_dir ~ '/backups/' ~ sprout_release_id ~ '/memory.sqlite') | urlencode }}?mode=ro&immutable=1"
+          - SELECT COUNT(*) FROM typegraph_nodes WHERE deleted_at IS NULL;
+      register: sprout_memory_backup_graph
+      changed_when: false
+      failed_when: sprout_memory_backup_graph.rc != 0
+      when: sprout_memory_database.stat.exists
+
+    - name: Preserve previous configuration on the deployment host
+      ansible.builtin.copy:
+        remote_src: true
+        src: "{{ sprout_config_path }}"
+        dest: "{{ sprout_data_dir }}/backups/{{ sprout_release_id }}/config.json"
+        owner: root
+        group: root
+        mode: "0600"
+        force: false
+      when: sprout_previous_config.stat.exists
+      no_log: true
+      diff: false
+
+    - name: Preflight legacy team and connection import on a temporary database copy
+      ansible.builtin.command:
+        argv: "{{ sprout_legacy_import_command + (['--upgrade-database-approvals'] if sprout_upgrade_database_approvals | bool else []) }}"
+      vars:
+        sprout_legacy_import_command:
+          - docker
+          - run
+          - --rm
+          - --network=none
+          - --cap-drop=ALL
+          - --security-opt=no-new-privileges
+          - -e
+          - "CONFIG_FILE={{ sprout_config_path }}.pending"
+          - -e
+          - "STORAGE_PATH={{ sprout_data_dir }}/tasks.sqlite"
+          - -v
+          - "{{ sprout_config_path }}.pending:{{ sprout_config_path }}.pending:ro"
+          - -v
+          - "{{ sprout_data_dir }}:{{ sprout_data_dir }}:ro"
+          - "{{ sprout_app_image }}"
+          - node
+          - dist/features/identity/users/legacy-team-import.cli.js
+          - --dry-run
+          - --legacy-config
+          - "{{ sprout_data_dir }}/backups/{{ sprout_release_id }}/config.json"
+          - --database-snapshot
+          - "{{ sprout_data_dir }}/backups/{{ sprout_release_id }}/tasks.sqlite"
+          - --actor-user-id
+          - "{{ sprout_legacy_import_actor_user_id }}"
+          - --normal-team-id
+          - "{{ sprout_database_normal_team_id }}"
+          - --normal-connection-ref
+          - "{{ sprout_database_normal_connection_ref }}"
+          - --database-source-revision
+          - "{{ sprout_legacy_database_config_revision }}"
+      when: sprout_previous_config.stat.exists
+      changed_when: false
+
+    - name: Import legacy teams and connections before activating the release
+      ansible.builtin.command:
+        argv: "{{ sprout_legacy_import_command + (['--upgrade-database-approvals'] if sprout_upgrade_database_approvals | bool else []) }}"
+      vars:
+        sprout_legacy_import_command:
+          - docker
+          - run
+          - --rm
+          - --network=none
+          - --cap-drop=ALL
+          - --security-opt=no-new-privileges
+          - -e
+          - "CONFIG_FILE={{ sprout_config_path }}.pending"
+          - -e
+          - "STORAGE_PATH={{ sprout_data_dir }}/tasks.sqlite"
+          - -v
+          - "{{ sprout_config_path }}.pending:{{ sprout_config_path }}.pending:ro"
+          - -v
+          - "{{ sprout_data_dir }}:{{ sprout_data_dir }}"
+          - "{{ sprout_app_image }}"
+          - node
+          - dist/features/identity/users/legacy-team-import.cli.js
+          - --apply
+          - --legacy-config
+          - "{{ sprout_data_dir }}/backups/{{ sprout_release_id }}/config.json"
+          - --database-snapshot
+          - "{{ sprout_data_dir }}/backups/{{ sprout_release_id }}/tasks.sqlite"
+          - --actor-user-id
+          - "{{ sprout_legacy_import_actor_user_id }}"
+          - --normal-team-id
+          - "{{ sprout_database_normal_team_id }}"
+          - --normal-connection-ref
+          - "{{ sprout_database_normal_connection_ref }}"
+          - --database-source-revision
+          - "{{ sprout_legacy_database_config_revision }}"
+      when: sprout_previous_config.stat.exists
+      changed_when: true
+
+    - name: Activate pending configuration
+      ansible.builtin.copy:
+        remote_src: true
+        src: "{{ sprout_config_path }}.pending"
+        dest: "{{ sprout_config_path }}"
+        owner: root
+        group: root
+        mode: "0600"
+      diff: false
+
+    - name: Migrate memory graph schema
+      ansible.builtin.command:
+        argv:
+          - docker
+          - run
+          - --rm
+          - --network=none
+          - --cap-drop=ALL
+          - --security-opt=no-new-privileges
+          - -e
+          - "CONFIG_FILE={{ sprout_config_path }}"
+          - -e
+          - "STORAGE_PATH={{ sprout_data_dir }}/tasks.sqlite"
+          - -e
+          - "MEMORY_STORAGE_PATH={{ sprout_data_dir }}/memory.sqlite"
+          - -v
+          - "{{ sprout_config_path }}:{{ sprout_config_path }}:ro"
+          - -v
+          - "{{ sprout_data_dir }}:{{ sprout_data_dir }}"
+          - "{{ sprout_app_image }}"
+          - node
+          - dist/features/memory/memory-schema-migrate.cli.js
+      register: sprout_memory_schema_migration
+      changed_when: true
+      when: sprout_memory_database.stat.exists
+
+    - name: Install Sprout systemd unit
+      ansible.builtin.template:
+        src: sprout.service.j2
+        dest: "/etc/systemd/system/{{ sprout_service_name }}.service"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Start Sprout release
+      ansible.builtin.systemd_service:
+        name: "{{ sprout_service_name }}"
+        enabled: true
+        state: restarted
+        daemon_reload: true
+
+    - name: Wait for startup health
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ sprout_http_port }}/health/startup"
+        status_code: 200
+        return_content: false
+      register: sprout_startup_health
+      retries: "{{ sprout_health_attempts }}"
+      delay: "{{ sprout_health_delay_seconds }}"
+      until: sprout_startup_health.status == 200
+
+    - name: Require readiness health
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ sprout_http_port }}/health/ready"
+        status_code: 200
+        return_content: false
+
+    - name: Remove pending configuration
+      ansible.builtin.file:
+        path: "{{ sprout_config_path }}.pending"
+        state: absent
+
+    - name: Remove uploaded image archive
+      ansible.builtin.file:
+        path: "{{ sprout_remote_bundle_path }}"
+        state: absent
+  rescue:
+    - name: Collect bounded service status
+      ansible.builtin.command:
+        argv: [systemctl, status, "{{ sprout_service_name }}.service", --no-pager, --lines=30]
+      changed_when: false
+      failed_when: false
+      register: sprout_failed_status
+
+    - name: Report bounded service status
+      ansible.builtin.debug:
+        msg: "{{ sprout_failed_status.stdout | regex_replace('(?i)(token|password|secret|authorization)[=: ]+[^ ]+', '\\1=[REDACTED]') }}"
+
+    - name: Stop rollout after failed activation
+      ansible.builtin.fail:
+        msg: Sprout activation failed; the service was not rolled back automatically.
+  always:
+    - name: Remove remote image archive
+      ansible.builtin.file:
+        path: "{{ sprout_remote_bundle_path }}"
+        state: absent
+
+- name: Clean up old Sprout releases after successful activation
+  ansible.builtin.include_tasks:
+    file: retention.yml
+    apply:
+      tags: sprout_retention
+  tags: sprout_retention

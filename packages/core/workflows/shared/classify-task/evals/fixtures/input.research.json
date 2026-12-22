@@ -1,0 +1,44 @@
+{
+  "task": {
+    "key": "sprout:eval-research-only",
+    "title": "Evaluate replacing the markdown parser in one renderer module",
+    "description": "Compare alternatives and recommend whether one renderer module should switch parsers. Do not implement the migration or schedule it.",
+    "target": null,
+    "acceptanceCriteria": [
+      {
+        "id": "1ba8f890-36aa-4457-8ced-bbe43a57460d",
+        "description": "A recommendation explains whether replacing the parser is worthwhile.",
+        "verification": "Review the recommendation and confirm it stops short of implementation."
+      }
+    ],
+    "requirements": [
+      {
+        "id": "cfd58607-c6db-4298-8bfb-af04cde55f14",
+        "text": "Limit the analysis to one renderer module."
+      }
+    ],
+    "constraints": [
+      {
+        "id": "d81c839f-45d6-47b6-8723-abeae24e0f2b",
+        "text": "No code migration belongs in this task."
+      }
+    ],
+    "decisions": [],
+    "dependencies": [],
+    "references": [],
+    "artifacts": [],
+    "openQuestions": []
+  },
+  "context": {
+    "coverage": {
+      "complete": true,
+      "missingRequiredSourceCount": 0,
+      "optionalOmittedSourceCount": 0,
+      "missingRequiredResolverCount": 0
+    },
+    "facts": [],
+    "contradictions": [],
+    "evidenceCatalog": []
+  },
+  "evidences": []
+}

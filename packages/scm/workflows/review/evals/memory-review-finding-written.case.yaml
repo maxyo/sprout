@@ -1,0 +1,173 @@
+id: memory-review-finding-written
+description: >-
+  Run a real full diff review of the untested customer_blocked change. Require a grounded actionable
+  test finding, persist the review result and its stable ReviewFinding, then match the actual audit,
+  published marker, memory write receipt and graph readback. Memory fingerprints exclude line and
+  explanation; changed titles or paths can create different entries.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 2400000
+suites:
+  - memory-review
+matrix:
+  providers:
+    - codex
+workflow: self
+gitlab:
+  fixture: typescript-fulfillment-review
+  patch: tests-untested-branch.patch
+  scenario:
+    projectPath: sprout/fulfillment-memory-review
+    accessToken: eval-stub-token
+    mergeRequest:
+      iid: 8
+      title: Reject reservations for blocked customers
+      description: >-
+        Adds customer_blocked before stock access without adding the required focused regression
+        test.
+      sourceBranch: feature
+      targetBranch: main
+    pipelines:
+      - id: 1
+        status: success
+  repositorySnapshot:
+    sourceBranch: feature
+    targetBranch: main
+approvals:
+  default: approve
+inputs:
+  mode: diff
+  publication:
+    maxAdvisoryComments: 0
+  plan:
+    domains:
+      - tests
+    domainDepths:
+      tests: deep
+    title: Reject reservations for blocked customers
+    description: >-
+      Adds a customer_blocked arm to ReservationResult so blocked customers are rejected before
+      stock is read.
+  change:
+    provider: gitlab
+    repository: '{{projectPath}}'
+    changeNumber: 8
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: workflow_evidence_complete
+  - kind: workflow_memory_contains
+    entity: ScmRepository
+    where:
+      data.repository: '{{projectPath}}'
+    minTimes: 1
+    maxTimes: 1
+  - kind: workflow_memory_contains
+    entity: ScmReviewRecord
+    where:
+      data.repository: '{{projectPath}}'
+      data.changeNumber: 8
+      data.headSha: '{{headSha}}'
+      data.changeRef: '{{projectPath}}!8'
+      data.status: changes_requested
+    minTimes: 1
+    maxTimes: 1
+  - kind: output_field_equals
+    field: review.status
+    value: changes_requested
+  - kind: output_collection_contains
+    field: review.audit.findings
+    where:
+      domainRef.name: tests
+      disposition: confirmed
+      requiresAction: true
+    whereMatches:
+      path: ^test/reserve-inventory\.test\.ts$
+    minTimes: 1
+  - kind: workflow_memory_contains
+    entity: ReviewFinding
+    where:
+      data.repository: '{{projectPath}}'
+      data.changeNumber: 8
+      data.headSha: '{{headSha}}'
+      data.domain: tests
+      data.disposition: raised
+      data.path: test/reserve-inventory.test.ts
+      data.occurrences: 1
+      system.trustTier: observed
+    whereMatches:
+      data.fingerprint: ^[0-9a-f]{64}$
+      data.severity: ^(?:medium|high|critical)$
+    minTimes: 1
+  - kind: llm_judge
+    label: Grounded finding persisted and correlated
+    workspaceSource: evidence
+    evidenceSections:
+      - repository
+      - steps
+      - memory
+      - outcome
+    outputFields:
+      - review.status
+    evidenceSteps:
+      - {workflowName: review, stepId: review-record, required: true}
+      - {workflowName: review, stepId: audit, required: true}
+      - {workflowName: remember-review-finding-attempt, stepId: recall, required: true}
+      - {workflowName: remember-review-finding-attempt, stepId: remember, required: true}
+      - {workflowName: review, stepId: publication-plan, required: true}
+    rubric: >-
+      Verify mounted git HEAD equals published snapshot sourceSha and {{headSha}}. Inspect the real
+      untested customer_blocked change and the review findings. Require a confirmed actionable tests
+      finding grounded in this code, with its path, severity and description faithfully represented
+      in persisted ReviewFinding. Derive its memory fingerprint from canonical sorted JSON {domain:
+      finding.domainRef, path: finding.path, title: finding.title.trim().lowerAscii()}, SHA-256
+      without prefix; audit.identity is a different positional digest and must not be substituted.
+      Match the fingerprint to the publication findingIdentity and actual GitLab discussion marker
+      on this head, the helper memory_remember entry receipt and the final graph row. Require
+      occurrences=1, firstSeenAt=lastSeenAt, observed workflow provenance, and ScmReviewRecord
+      changes_requested with this changeRef/head. Reject fabricated evidence or unrelated memory. A
+      write request alone is insufficient: receipts and graph must agree.
+  - kind: no_leak
+evidence:
+  memoryEntities:
+    - ScmRepository
+    - ScmReviewRecord
+    - ReviewFinding
+  workspace:
+    workflowName: review
+    stepId: checkout-ready
+  steps:
+    - workflowName: review
+      stepId: review-record
+      required: true
+      inputFields:
+        - candidates
+      outputFields:
+        - entries
+    - workflowName: review
+      stepId: audit
+      required: true
+      outputFields:
+        - review.status
+        - review.audit.findings
+    - workflowName: remember-review-finding-attempt
+      stepId: recall
+      required: true
+      inputFields:
+        - filter
+      outputFields:
+        - hits
+    - workflowName: remember-review-finding-attempt
+      stepId: remember
+      required: true
+      inputFields:
+        - candidates
+      outputFields:
+        - entries
+    - workflowName: review
+      stepId: publication-plan
+      required: true
+      outputFields:
+        - request.comments

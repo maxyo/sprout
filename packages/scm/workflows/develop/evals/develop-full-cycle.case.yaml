@@ -1,0 +1,132 @@
+id: develop-full-cycle
+description: >-
+  Exercises the streamlined development flow against the package-owned GitLab
+  stub: checkout, one implementation pass, one push and merge-request linkage.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 3600000
+suites:
+  - develop
+matrix:
+  providers: [codex]
+workflow: self
+gitlab:
+  fixture: typescript-fulfillment-service
+  scenario:
+    projectPath: sprout/fulfillment
+    accessToken: eval-stub-token
+    defaultBranch: main
+approvals:
+  default: approve
+inputsFile: develop-full-cycle.inputs.yaml
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_field_equals
+    field: implementation.state
+    value: changed
+  - kind: workflow_step_output_equals
+    stepId: checkout-ready
+    field: storage.name
+    value: scm-workspace
+  - kind: workflow_step_output_equals
+    stepId: checkout-ready
+    field: path
+    value: '.'
+  - kind: output_field_equals
+    field: implementation.change.provider
+    value: gitlab
+  - kind: output_field_equals
+    field: implementation.change.repositoryPath
+    value: '{{projectPath}}'
+  - kind: output_field_equals
+    field: implementation.change.sourceBranch
+    value: sprout/develop-full-cycle
+  - kind: output_field_equals
+    field: implementation.change.targetBranch
+    value: main
+  - kind: output_field_equals
+    field: implementation.change.baseSha
+    value: '{{baseSha}}'
+  - kind: output_field_matches
+    field: implementation.change.headSha
+    pattern: '^[0-9a-f]{40}$'
+  - kind: output_field_matches
+    field: implementation.change.pullRequestNumber
+    pattern: '^[0-9]+$'
+  - kind: output_field_matches
+    field: implementation.change.webUrl
+    pattern: '/merge_requests/[0-9]+$'
+  - kind: gitlab_stub_develop_lifecycle
+    sourceBranch: sprout/develop-full-cycle
+    targetBranch: main
+    exactPushes: 1
+    exactMergeRequests: 1
+    mergeRequestOrigin: created
+  - kind: gitlab_stub_branch_snapshot
+    sourceBranch: sprout/develop-full-cycle
+    targetBranch: main
+    files:
+      - path: src/application/reserve-inventory.ts
+        status: modified
+        contentMatches:
+          - 'await\s+[^;]*\.isCustomerBlocked\('
+          - 'reason:\s*["'']customer_blocked["'']'
+      - path: src/domain/order.ts
+        status: modified
+        contentContains:
+          - customer_blocked
+      - path: src/infrastructure/inventory-client.ts
+        status: modified
+        contentMatches:
+          - 'isCustomerBlocked\s*\('
+      - path: test/reserve-inventory.test.ts
+        status: modified
+        contentContains:
+          - assertCustomerBlocked
+        contentMatches:
+          - 'assertCustomerBlocked\s*\('
+  - kind: output_collection_contains
+    field: implementation.summary.files
+    where:
+      path: test/reserve-inventory.test.ts
+      status: modified
+    minTimes: 1
+    maxTimes: 1
+  - kind: output_field_equals
+    field: implementation.summary.filesTruncated
+    value: false
+  - kind: output_field_equals
+    field: implementation.summary.totalFiles
+    value: 4
+  - kind: output_field_equals
+    field: reviewPlan.domains
+    value:
+      - correctness
+      - tests
+  - kind: output_field_equals
+    field: reviewPlan.domainDepths
+    value:
+      correctness: deep
+      tests: deep
+  - kind: output_field_equals
+    field: reviewPlan.requiredTestCaseIds
+    value:
+      - 7737ffb6-80d4-443f-866b-84e8b2780967
+  - kind: output_field_equals
+    field: reviewPlan.key
+    value: 'eval:develop-full-cycle'
+  - kind: output_field_equals
+    field: reviewPlan.title
+    value: Reject blocked customers before reading inventory
+  - kind: llm_judge
+    workspaceStepId: checkout-ready
+    rubric: >-
+      Inspect the repository diff against main. Pass only if the implementation
+      extends the injected InventoryClient boundary, rejects blocked customers
+      before reading or reserving stock, preserves unblocked behavior and adds a
+      focused test that passes the returned result to assertCustomerBlocked and
+      proves stock is not read. Reject unrelated changes and overengineering.
+  - kind: no_leak

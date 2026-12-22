@@ -1,0 +1,48 @@
+id: diagrams-status-lifecycle
+status: pending
+description: >-
+  Selection for a lifecycle refactoring: partial refunds add a refund entity with
+  its own statuses. The planner must ask for a state diagram and a data diagram;
+  a sequence diagram is not justified because nothing crosses a service
+  boundary.
+  PENDING: task-analysis now calls this workflow; activate after a first live
+  run of the case confirms its thresholds.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 1800000
+suites:
+  - task-analysis-diagrams
+matrix:
+  providers:
+    - codex
+workflow: self
+confluence:
+  pages:
+    - id: '1001'
+      title: Архитектура сервиса
+      body: '<p>Сервис заказов принимает и оплачивает заказы.</p>'
+inputsFile: ./fixtures/input.status-lifecycle.json
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_collection_contains
+    field: diagrams
+    where: {kind: state}
+    minTimes: 1
+    maxTimes: 1
+  - kind: output_collection_contains
+    field: diagrams
+    where: {kind: data}
+    minTimes: 1
+    maxTimes: 1
+  - kind: output_collection_contains
+    field: diagrams
+    where: {kind: sequence}
+    minTimes: 0
+    maxTimes: 0
+  - kind: output_field_equals
+    field: diagramGaps
+    value: []
+  - kind: no_leak

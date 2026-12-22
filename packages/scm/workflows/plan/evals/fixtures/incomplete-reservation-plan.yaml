@@ -1,0 +1,69 @@
+summary: Reject blocked customers without creating a reservation.
+approach: >-
+  Add an isCustomerBlocked(customerId) query to the existing injected
+  InventoryClient. ReserveInventory checks it before readStock and reserve,
+  returning the existing insufficient_stock rejection for blocked customers.
+  Keep the constructor injection and persistence schema unchanged.
+complexityLevel: medium
+complexityFactors:
+  - dimension: change_surface
+    level: medium
+    rationale: The application guard and injected client contract change together.
+    stepIndices: [0]
+steps:
+  - title: Reject blocked customers before reserving
+    description: >-
+      Extend InventoryClient with isCustomerBlocked(customerId): Promise<boolean>.
+      Query it from ReserveInventory before reading stock or reserving. Return
+      the existing rejected/insufficient_stock result when blocked. Add a unit
+      test with a blocked client and a reserve spy that must remain unused;
+      preserve the existing success, empty-order and insufficient-stock tests.
+    dependsOnIndices: []
+    affectedPaths:
+      - src/application/reserve-inventory.ts
+      - src/infrastructure/inventory-client.ts
+      - test/reserve-inventory.test.ts
+    acceptanceCriterionIds: [2f1c6d84-9a35-4be7-8d02-71c4e9a5b360]
+riskAssessment: >-
+  The guard must run before reservation creation. Constructor injection and a
+  unit spy keep this boundary observable without persistence changes.
+risks:
+  - flag: null
+    customFlag: eval:reservation-side-effect
+    description: A blocked customer might reach reserve before being rejected.
+    likelihood: medium
+    impact: medium
+    mitigation: Assert that reserve is never called for a blocked customer.
+    stepIndices: [0]
+    auditDomainRefs:
+      - {kind: standard, domain: correctness}
+      - {kind: standard, domain: tests}
+testStrategy: >-
+  Add one blocked-customer unit test to the existing reservation suite. Check
+  rejection and the absence of reservation writes; keep existing tests passing.
+testCases:
+  - title: Blocked customer creates no reservation
+    level: unit
+    objective: Prove a blocked customer cannot create a reservation.
+    acceptanceCriterionIds: [2f1c6d84-9a35-4be7-8d02-71c4e9a5b360]
+    riskIndices: [0]
+    affectedPaths: [test/reserve-inventory.test.ts]
+    stepIndices: [0]
+    procedure: >-
+      Inject an InventoryClient returning true from isCustomerBlocked and count
+      reserve calls. Execute a nonempty order for that customer.
+    expectedResult: The result has status rejected and reserve was not called.
+    automation: required
+    manualRationale: ''
+rolloutStrategy: direct
+rolloutSteps: []
+rollback: Revert the guard and client contract change together.
+readinessDepth: standard
+auditFocus:
+  - domainRef: {kind: standard, domain: correctness}
+    depth: standard
+    reason: Verify the guard prevents reservation creation.
+  - domainRef: {kind: standard, domain: tests}
+    depth: standard
+    reason: Verify the blocked path and existing reservation outcomes.
+questions: []

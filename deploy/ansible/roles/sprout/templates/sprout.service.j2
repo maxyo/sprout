@@ -1,0 +1,42 @@
+[Unit]
+Description=Sprout
+Requires=docker.service
+After=docker.service network-online.target
+
+[Service]
+Restart=always
+RestartSec=5
+TimeoutStartSec=0
+TimeoutStopSec=30
+ExecStartPre=/usr/bin/test -f {{ sprout_config_path }}
+ExecStartPre=-/usr/bin/docker rm -f {{ sprout_container_name }}
+ExecStart=/usr/bin/docker run --name {{ sprout_container_name }} \
+  --stop-timeout=20 \
+  --log-driver=json-file \
+  --log-opt max-size=20m \
+  --log-opt max-file=3 \
+  --cap-drop=ALL \
+  --cap-add=CHOWN \
+  --security-opt=no-new-privileges \
+  --pids-limit=512 \
+{% for server in sprout_dns_servers %}
+  --dns {{ server }} \
+{% endfor %}
+  --tmpfs /tmp:rw,nosuid,nodev,size=128m \
+  -p {{ sprout_http_port }}:{{ sprout_http_port }} \
+  -e CONFIG_FILE={{ sprout_config_path }} \
+  -e APP_NAME={{ sprout_service_name }} \
+  -e APP_HTTP_PORT={{ sprout_http_port }} \
+  -e STORAGE_PATH={{ sprout_data_dir }}/tasks.sqlite \
+  -e MEMORY_STORAGE_PATH={{ sprout_data_dir }}/memory.sqlite \
+  -e LLM_RUNTIME_DOCKER_IMAGE={{ sprout_worker_image }} \
+  -e LLM_RUNTIME_SESSIONS_DIR={{ sprout_sessions_dir }} \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v {{ sprout_config_path }}:{{ sprout_config_path }}:ro \
+  -v {{ sprout_data_dir }}:{{ sprout_data_dir }} \
+  -v {{ sprout_sessions_dir }}:{{ sprout_sessions_dir }} \
+  {{ sprout_app_image }}
+ExecStop=/usr/bin/docker stop --time=20 {{ sprout_container_name }}
+
+[Install]
+WantedBy=multi-user.target

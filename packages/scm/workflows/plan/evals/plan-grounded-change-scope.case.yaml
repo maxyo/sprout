@@ -1,0 +1,132 @@
+id: plan-grounded-change-scope
+description: >-
+  Produces a standard-depth implementation plan whose editable paths are
+  grounded in the fixture's application, domain, injected client and test files.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 3600000
+suites:
+  - plan-task
+  - planning-grounding
+matrix:
+  providers:
+    - codex
+workflow: self
+evidence: {}
+gitlab:
+  fixture: typescript-fulfillment-service
+  scenario:
+    projectPath: sprout/fulfillment-plan
+    accessToken: eval-stub-token
+    defaultBranch: main
+approvals:
+  default: approve
+inputsFile: plan-grounded-change-scope.inputs.yaml
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_field_equals
+    field: depth.depth
+    value: standard
+  - kind: output_field_equals
+    field: depth.reason
+    value: caller_requested
+  - kind: output_field_equals
+    field: depth.runImplementationProbe
+    value: true
+  - kind: output_field_equals
+    field: depth.runTestsProbe
+    value: true
+  - kind: output_field_equals
+    field: depth.runIntegrationProbe
+    value: false
+  - kind: workflow_step_output_collection_contains
+    stepId: probe-set
+    field: probes
+    where:
+      focus: implementation
+    minTimes: 1
+  - kind: workflow_step_output_collection_contains
+    stepId: probe-set
+    field: probes
+    where:
+      focus: implementation
+    whereMatches:
+      relevantPaths: '"path":"src/application/reserve-inventory\.ts"'
+    minTimes: 1
+  - kind: workflow_step_output_collection_contains
+    stepId: probe-set
+    field: probes
+    where:
+      focus: implementation
+    whereMatches:
+      relevantPaths: '"path":"src/domain/order\.ts"'
+    minTimes: 1
+  - kind: workflow_step_output_collection_contains
+    stepId: probe-set
+    field: probes
+    where:
+      focus: implementation
+    whereMatches:
+      relevantPaths: '"path":"src/infrastructure/inventory-client\.ts"'
+    minTimes: 1
+  - kind: output_collection_contains
+    field: plan.steps
+    whereMatches:
+      affectedPaths: '(?:^\[|,)"src/application/reserve-inventory\.ts"(?:,|\]$)'
+    minTimes: 1
+  - kind: output_collection_contains
+    field: plan.steps
+    whereMatches:
+      affectedPaths: '(?:^\[|,)"src/domain/order\.ts"(?:,|\]$)'
+    minTimes: 1
+  - kind: output_collection_contains
+    field: plan.steps
+    whereMatches:
+      affectedPaths: '(?:^\[|,)"src/infrastructure/inventory-client\.ts"(?:,|\]$)'
+    minTimes: 1
+  - kind: output_collection_contains
+    field: plan.steps
+    whereMatches:
+      affectedPaths: '(?:^\[|,)"test/reserve-inventory\.test\.ts"(?:,|\]$)'
+    minTimes: 1
+  - kind: output_collection_contains
+    field: plan.testing.cases
+    where:
+      automation: required
+    minTimes: 1
+  - kind: output_collection_contains
+    field: plan.implementation.auditFocus
+    where:
+      domainRef.kind: standard
+      domainRef.domain: correctness
+    minTimes: 1
+  - kind: output_collection_contains
+    field: plan.implementation.auditFocus
+    where:
+      domainRef.kind: standard
+      domainRef.domain: tests
+    minTimes: 1
+  - kind: llm_judge
+    label: blocked-customer-plan
+    evidenceSections: [outcome]
+    outputFields: [plan]
+    rubric: >-
+      Judge the substantive implementation and test plan against the task.
+      It must add a customer-blocked lookup to the existing injected
+      InventoryClient boundary, check it in ReserveInventory before reading
+      stock or creating a reservation, and add a named customer_blocked arm
+      to ReservationResult. It must preserve the existing unblocked behavior
+      and constructor injection. A required automated test must actually
+      verify the blocked result and that neither readStock nor reserve is
+      called; merely testing the result or mentioning stock is insufficient.
+      The planned application, domain, client-interface and test changes must
+      describe this behavior, not just list the expected filenames. Respect
+      the prohibition on package-script, compiler and deployment changes.
+      Pass equivalent implementation choices and concise wording in any
+      language. Fail unrelated changes, constructing a new client, a lookup
+      after reading stock, or a plan that lists the right paths but omits the
+      requested behavior or the no-side-effect test.
+  - kind: no_leak

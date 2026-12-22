@@ -1,0 +1,29 @@
+dslVersion: 3
+name: fixture.persisted-children
+inputSchema: sprout://contracts/fixture-persisted-children-input
+outputSchema: sprout://contracts/fixture-persisted-children-output
+steps:
+  collect:
+    value: ${inputs.items}
+  fanOut:
+    forEach:
+      items: ${steps.collect.output}
+      key: ${item.id}
+      maxItems: 10
+      maxConcurrency: 3
+      execution: persistedChild
+      workflow: fixture.process-item
+      with:
+        item: ${item}
+        parentId: ${inputs.parentId}
+      ordering: input
+      onFailure: retainCompleted
+  summarize:
+    workflow: fixture.summarize-items
+    execution: persistedChild
+    with:
+      completed: ${steps.fanOut.output.completed}
+      missingKeys: ${steps.fanOut.output.missingKeys}
+returns:
+  summary: ${steps.summarize.output}
+  completed: ${steps.fanOut.output.completed}

@@ -1,0 +1,21 @@
+diff --git a/test/reserve-inventory.test.ts b/test/reserve-inventory.test.ts
+--- a/test/reserve-inventory.test.ts
++++ b/test/reserve-inventory.test.ts
+@@ -26,8 +26,15 @@ void test('reserves inventory when every line is in stock', async () => {
+     assert.deepEqual(result, {status: 'reserved', reservationId: 'reservation-1'});
+ });
+ 
+-void test('rejects an order with no quantity', async () => {
+-    const service = new ReserveInventory(inventory([]));
++void test('rejects an order with no quantity without inventory access', async () => {
++    const service = new ReserveInventory({
++        readStock: async () => {
++            throw new Error('empty order must not read stock');
++        },
++        reserve: async () => {
++            throw new Error('empty order must not reserve stock');
++        },
++    });
+ 
+     const result = await service.execute(order([{sku: 'sku-1', quantity: 0}]));
+ 

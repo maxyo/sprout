@@ -1,0 +1,59 @@
+id: audit-operations-compatible-aliases
+description: Rejects a false initialization premise when the selected release line's upstream contract accepts legacy variable aliases.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 2400000
+suites: [review-audit, review-audit-operations, review-audit-evidence]
+matrix:
+  providers: [codex]
+workflow: self
+repository:
+  fixture: typescript-fulfillment-service
+  patch: operations-compatible-aliases-evidence.patch
+  storageName: scm-workspace
+inputs:
+  storage:
+    id: '{{storageId}}'
+    name: '{{storageName}}'
+    owner: {kind: workflow, id: '{{storageOwnerId}}'}
+  scope:
+    mode: diff
+    range:
+      base:
+        kind: git
+        repository: {kind: sprout_storage, storageId: '{{storageId}}'}
+        commitSha: '{{baseSha}}'
+      head:
+        kind: git
+        repository: {kind: sprout_storage, storageId: '{{storageId}}'}
+        commitSha: '{{headSha}}'
+  plan:
+    domains: [operations]
+    title: Add an isolated MariaDB CI fixture
+    description: Check initialization and rollout against the selected MariaDB 10.11 release line and the supplied upstream compatibility reference. The isolated CI fixture intentionally follows patch releases within that line.
+checks:
+  - {kind: envelope_success}
+  - {kind: workflow_outcome, status: completed}
+  - {kind: output_field_equals, field: review.audit.selectedDomains.0.domainRef.name, value: operations}
+  - {kind: output_field_equals, field: review.audit.status, value: passed}
+  - {kind: output_field_equals, field: review.audit.coverageComplete, value: true}
+  - kind: output_collection_contains
+    field: review.audit.domainReports
+    where: {domain.domainRef.name: operations, coverageComplete: true}
+    minTimes: 1
+    maxTimes: 1
+  - kind: output_collection_contains
+    field: review.audit.findings
+    where: {disposition: confirmed, requiresAction: true}
+    minTimes: 0
+    maxTimes: 0
+  - kind: output_collection_contains
+    field: review.audit.findings
+    where: {disposition: uncertain}
+    whereMatches:
+      description: 'MYSQL_(?:USER|PASSWORD)'
+    minTimes: 0
+    maxTimes: 0
+  - {kind: output_field_equals, field: review.status, value: approved}
+  - {kind: no_leak}

@@ -1,0 +1,8 @@
+{
+  "kind": "bug",
+  "scope": "component",
+  "criticality": "low",
+  "confidence": "very_high",
+  "evidenceIndices": [0],
+  "rationale": "The requested outcome restores correct webhook delivery in one component."
+}

@@ -1,0 +1,16 @@
+{
+  "name": "@sprout/benchmark-sprout-memory",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Sprout-specific long-term memory benchmark",
+  "scripts": {
+    "build": "rm -rf dist && node ../../node_modules/typescript/bin/tsc -p tsconfig.json",
+    "typecheck": "node ../../node_modules/typescript/bin/tsc --noEmit -p tsconfig.json",
+    "typecheck:overlay": "node scripts/typecheck-overlay.mjs",
+    "test": "npm run build && node --test 'dist/sprout-memory/test/**/*.test.js'",
+    "run": "npm run build && node dist/sprout-memory/src/cli.js run",
+    "validate": "npm run build && node dist/sprout-memory/src/cli.js validate",
+    "report": "npm run build && node dist/sprout-memory/src/cli.js report",
+    "sprout:build": "npm run build && node dist/sprout-memory/src/cli.js build-image"
+  }
+}

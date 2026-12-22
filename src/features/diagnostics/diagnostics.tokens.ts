@@ -1,0 +1,2 @@
+export const APPLICATION_LOG_READER = Symbol('APPLICATION_LOG_READER');
+

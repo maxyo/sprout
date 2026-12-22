@@ -1,0 +1,7 @@
+{
+  "answer": {"provider": "codex", "profile": "smart", "model": "gpt-5.6-sol"},
+  "extraction": {"provider": "codex", "profile": "fast", "model": "gpt-5.6-luna"},
+  "reconciliation": {"provider": "codex", "profile": "balanced", "model": "gpt-5.6-terra"},
+  "consolidation": {"provider": "codex", "profile": "balanced", "model": "gpt-5.6-terra"},
+  "judge": {"provider": "codex", "profile": "smart", "model": "gpt-5.6-sol", "reasoningEffort": "high"}
+}

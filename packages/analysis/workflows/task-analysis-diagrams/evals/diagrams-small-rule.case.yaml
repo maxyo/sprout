@@ -1,0 +1,39 @@
+id: diagrams-small-rule
+status: pending
+description: >-
+  Selection restraint for a single-module validation rule: context and the
+  mandatory component diagrams, at most one business-logic flow, and no sequence
+  or rollout diagram, so the page carries at most four diagrams.
+  PENDING: task-analysis now calls this workflow; activate after a first live
+  run of the case confirms its thresholds.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 1800000
+suites:
+  - task-analysis-diagrams
+matrix:
+  providers:
+    - codex
+workflow: self
+confluence:
+  pages:
+    - id: '1001'
+      title: Архитектура сервиса
+      body: '<p>Сервис заказов принимает и оплачивает заказы.</p>'
+inputsFile: ./fixtures/input.small-rule.json
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  - kind: output_collection_contains
+    field: diagrams
+    whereMatches: {id: '.'}
+    minTimes: 3
+    maxTimes: 4
+  - kind: output_collection_contains
+    field: diagrams
+    whereMatches: {kind: '^(sequence|rollout|state|data)$'}
+    minTimes: 0
+    maxTimes: 0
+  - kind: no_leak

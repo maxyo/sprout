@@ -1,0 +1,109 @@
+{
+  "annotations": {"list": []},
+  "editable": true,
+  "graphTooltip": 1,
+  "links": [],
+  "panels": [
+    {
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "description": "Inclusive source and recovery estimated API spend, grouped only by bounded root workflow_name.",
+      "fieldConfig": {"defaults": {"unit": "currencyUSD"}, "overrides": []},
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+      "id": 1,
+      "targets": [{"expr": "sum by (workflow_name) (increase(workflow_llm_estimated_cost_usd_total{workflow_name=~\"$workflow_name\"}[1h]))", "legendFormat": "{{workflow_name}}", "refId": "A"}],
+      "title": "Workflow spend (1h)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "description": "Completed recovery attempts divided by durable incidents.",
+      "fieldConfig": {"defaults": {"max": 1, "min": 0, "unit": "percentunit"}, "overrides": []},
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+      "id": 2,
+      "targets": [{"expr": "sum by (workflow_name) (increase(workflow_recovery_attempts_total{workflow_name=~\"$workflow_name\",outcome=\"completed\"}[1h])) / clamp_min(sum by (workflow_name) (increase(workflow_recovery_incidents_total{workflow_name=~\"$workflow_name\"}[1h])), 1)", "legendFormat": "{{workflow_name}}", "refId": "A"}],
+      "title": "Recovery completion rate",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []},
+      "gridPos": {"h": 7, "w": 8, "x": 0, "y": 8},
+      "id": 3,
+      "targets": [{"expr": "max by (workflow_name) (workflow_recovery_oldest_age_seconds{workflow_name=~\"$workflow_name\"})", "legendFormat": "{{workflow_name}}", "refId": "A"}],
+      "title": "Oldest recovery queue item",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "gridPos": {"h": 7, "w": 8, "x": 8, "y": 8},
+      "id": 4,
+      "targets": [{"expr": "sum by (workflow_name, dimension) (increase(workflow_recovery_budget_exhaustions_total{workflow_name=~\"$workflow_name\"}[1h]))", "legendFormat": "{{workflow_name}} / {{dimension}}", "refId": "A"}],
+      "title": "Recovery budget exhaustion",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "gridPos": {"h": 7, "w": 8, "x": 16, "y": 8},
+      "id": 5,
+      "targets": [{"expr": "sum by (workflow_name, completion_mode) (increase(workflow_runs_total{workflow_name=~\"$workflow_name\"}[1h]))", "legendFormat": "{{workflow_name}} / {{completion_mode}}", "refId": "A"}],
+      "title": "Runtime completion modes",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 15},
+      "id": 6,
+      "targets": [
+        {"expr": "sum by (workflow_name, outcome) (increase(workflow_learning_analysis_total{workflow_name=~\"$workflow_name\"}[24h]))", "legendFormat": "analysis {{workflow_name}} / {{outcome}}", "refId": "A"},
+        {"expr": "sum by (workflow_name, outcome) (increase(workflow_learning_improvements_total{workflow_name=~\"$workflow_name\"}[24h]))", "legendFormat": "improvement {{workflow_name}} / {{outcome}}", "refId": "B"}
+      ],
+      "title": "Incident analysis (24h)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 15},
+      "id": 7,
+      "targets": [
+        {"expr": "sum by (workflow_name, origin, outcome) (increase(approval_grant_consumptions_total{workflow_name=~\"$workflow_name\"}[1h]))", "legendFormat": "{{workflow_name}} / {{origin}} / {{outcome}}", "refId": "A"},
+        {"expr": "sum by (workflow_name, origin, status) (increase(approval_requests_total{workflow_name=~\"$workflow_name\"}[1h]))", "legendFormat": "request {{workflow_name}} / {{origin}} / {{status}}", "refId": "B"}
+      ],
+      "title": "Approval grants",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "description": "Dedicated bounded projection for inline and generated workflow definitions.",
+      "gridPos": {"h": 6, "w": 12, "x": 0, "y": 23},
+      "id": 8,
+      "targets": [{"expr": "sum by (execution_phase) (increase(workflow_llm_tokens_total{workflow_name=\"__dynamic__\"}[1h]))", "legendFormat": "{{execution_phase}}", "refId": "A"}],
+      "title": "Dynamic workflows",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "description": "Any value is an operational signal that the exact-name cardinality cap is exhausted.",
+      "gridPos": {"h": 6, "w": 12, "x": 12, "y": 23},
+      "id": 9,
+      "targets": [
+        {"expr": "increase(workflow_metric_name_projection_total{projection=\"overflow\"}[1h])", "legendFormat": "overflow projections", "refId": "A"},
+        {"expr": "sum(increase(workflow_recovery_incidents_total{workflow_name=\"__overflow__\"}[1h]))", "legendFormat": "overflow incidents", "refId": "B"}
+      ],
+      "title": "Workflow-name overflow",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": ["sprout", "workflow", "recovery"],
+  "templating": {
+    "list": [
+      {"current": {"selected": true, "text": ".*", "value": ".*"}, "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"}, "definition": "label_values(workflow_runs_total, workflow_name)", "hide": 0, "includeAll": true, "label": "Root workflow", "multi": true, "name": "workflow_name", "query": {"query": "label_values(workflow_runs_total, workflow_name)", "refId": "PrometheusVariableQueryEditor-VariableQuery"}, "refresh": 1, "regex": "", "skipUrlSync": false, "sort": 1, "type": "query"}
+    ]
+  },
+  "time": {"from": "now-24h", "to": "now"},
+  "timezone": "browser",
+  "title": "Sprout Workflow Recovery and Learning",
+  "uid": "sprout-workflow-recovery",
+  "version": 1
+}

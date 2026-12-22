@@ -1,0 +1,40 @@
+schemaVersion: 2
+name: bench-master
+identity:
+  description: Benchmark-only orchestrator subject with a narrower memory allowlist
+llm:
+  profile: smart
+runtime:
+  mode: direct
+tools:
+  - memory_recall
+  - memory_remember
+  - memory_correct
+  - memory_forget
+memory:
+  read: true
+  write: true
+  forget: true
+  formation: true
+  maxImportance: 0.7
+  preparation:
+    query:
+      source: currentMessage
+    standing:
+      detail: summary
+      entities: [Decision]
+      limit: 25
+      maxBytes: 2048
+    topical:
+      detail: title
+      fallback: user
+      limit: 25
+      maxBytes: 4096
+  entities:
+    - Decision
+    - Fact
+    - Project
+    - Service
+    - WorkflowRecipe
+delegation:
+  delegable: false

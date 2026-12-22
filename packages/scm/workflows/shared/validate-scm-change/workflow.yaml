@@ -1,0 +1,101 @@
+dslVersion: 3
+name: validate-scm-change
+entrypoint: false
+description: Runs declared project checks and validates the complete diff against the admitted paths.
+goal: Admit a complete in-scope change for publication; local checks remain evidence for review and CI.
+inputSchema: sprout://contracts/scm-change-validation-input
+outputSchema: sprout://contracts/scm-change-validation-output
+steps:
+  checks:
+    tool: storage_run_project_check
+    when: '${["build", "lint", "test"].some(check => !(inputs.author.skipLocalChecks ?? []).some(skip => skip.check === check))}'
+    with:
+      storage: ${inputs.storage}
+      path: ${inputs.path}
+      checks: '${requireNonEmpty(["build", "lint", "test"].filter(check => !(inputs.author.skipLocalChecks ?? []).some(skip => skip.check === check)))}'
+  check-report:
+    value: >-
+      ${{schemaVersion: 1, results: requireMaxSize(requireNonEmpty([...(steps.checks.output?.report.results ?? []),
+        ...(inputs.author.skipLocalChecks ?? []).map(skip => ({check: skip.check, status: "skipped", exitCode: null,
+          durationMs: 0, outputTail: skip.reason, outputTruncated: false}))]), 4)}}
+    outputSchema: sprout://contracts/scm-local-check-report
+  diff:
+    tool: storage_read_workspace_diff
+    after: [ checks ]
+    with:
+      storage: ${inputs.storage}
+      path: ${inputs.path}
+  authority-paths:
+    report: internal
+    value:
+      visiblePaths: >-
+        ${distinctBy(flattenOne(steps.diff.output.diff.files.map((file) => (((file.originalPath == null) ? [file.path] : [file.path, file.originalPath])))), (path) => (path))}
+      allowedPaths: >-
+        ${distinctBy(inputs.allowedPaths, (path) => (path))}
+    outputSchema: sprout://contracts/scm-development-path-authority
+
+  commit-gate:
+    report: internal
+    select:
+      - when: "${(inputs.author.completion.status === \"incomplete\")}"
+        value:
+          commit: false
+          blockers:
+            - reasonCode: implementation_incomplete
+              detail: >-
+                ${truncateUtf8(("The implementation agent left unresolved work: " + inputs.author.completion.unresolved.join("\n")), 4000, "\n…")}
+              paths: []
+          summary: &changeSummary
+            files: >-
+              ${steps.diff.output.diff.files.map((file) => (({"path": file.path, "status": file.status, "insertions": file.insertions, "deletions": file.deletions})))}
+            filesTruncated: ${steps.diff.output.diff.filesTruncated}
+            totalFiles: ${steps.diff.output.diff.totalFiles}
+            totalInsertions: ${steps.diff.output.diff.totalInsertions}
+            totalDeletions: ${steps.diff.output.diff.totalDeletions}
+      - when: >-
+          ${((((size(steps.diff.output.diff.errors) > 0) || steps.diff.output.diff.filesTruncated) || steps.diff.output.diff.patchBudgetExhausted) || steps.diff.output.diff.files.some((file) => (file.patchTruncated)))}
+        value:
+          commit: false
+          blockers:
+            - reasonCode: inspection_truncated
+              detail: The complete workspace diff could not be read.
+              paths: >-
+                ${take(steps["authority-paths"].output.visiblePaths, 128)}
+          summary: *changeSummary
+      - when: "${(steps.diff.output.diff.totalFiles === 0)}"
+        value:
+          commit: false
+          blockers:
+            - reasonCode: empty_unverified_diff
+              detail: The implementation agent produced no workspace change.
+              paths: []
+          summary: *changeSummary
+      - when: >-
+          ${steps["authority-paths"].output.visiblePaths.some((path) => (inputs.protectedPaths.some((protectedPath) => ((workflowEqual(path, protectedPath) || path.startsWith((protectedPath + "/")))))))}
+        value:
+          commit: false
+          blockers:
+            - reasonCode: protected_path_modified
+              detail: The change modified a protected path.
+              paths: >-
+                ${take(steps["authority-paths"].output.visiblePaths.filter((path) => (inputs.protectedPaths.some((protectedPath) => ((workflowEqual(path, protectedPath) || path.startsWith((protectedPath + "/"))))))), 128)}
+          summary: *changeSummary
+      - when: >-
+          ${steps["authority-paths"].output.visiblePaths.some((path) => ((!steps["authority-paths"].output.allowedPaths.some((scope) => ((workflowEqual(path, scope) || path.startsWith((scope + "/"))))))))}
+        value:
+          commit: false
+          blockers:
+            - reasonCode: scope_violation
+              detail: The implementation modified paths outside the approved plan.
+              paths: >-
+                ${take(steps["authority-paths"].output.visiblePaths.filter((path) => ((!steps["authority-paths"].output.allowedPaths.some((scope) => ((workflowEqual(path, scope) || path.startsWith((scope + "/")))))))), 128)}
+          summary: *changeSummary
+      - value:
+          commit: true
+          blockers: []
+          summary: *changeSummary
+    outputSchema: sprout://contracts/scm-change-commit-gate
+
+returns:
+  gate: ${steps["commit-gate"].output}
+  checks: ${steps["check-report"].output}

@@ -1,0 +1,12 @@
+{
+  "source": "JiraWorkflowTools.upsertDescriptionBlock",
+  "template": "packages/scm/workflows/develop/evals/develop-full-cycle.inputs.yaml",
+  "repository": "sprout/fulfillment-jira-develop-edited",
+  "issueKey": "FUL-701",
+  "baseRef": "main",
+  "baseSha": "cf9b9ef91b1a51ae902f0e26d39d5e35e038eddf",
+  "taskSnapshotHash": "sha256:efb6588c30deb6fff0b3c1fdc9afa913909360503cb7b0f5f1b7cbbceb115c25",
+  "sourceSnapshotHash": "sha256:ac17ae1a650482b31a0473ad7891cbc2077b34b93873c6d54bff68182e01e622",
+  "sourceHash": "sha256:7819dc786b30f04ad7c321029f28291df23a589ad91df560adf67757719b7e0a",
+  "approval": "exempt: deterministic fixture, no independent model review is claimed"
+}

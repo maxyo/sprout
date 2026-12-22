@@ -1,0 +1,47 @@
+id: direct-compaction-goal
+description: A forced direct-session compact preserves an active goal and enough facts to finish it
+suites: [direct-compaction]
+contextCompaction:
+  remainingTokens: 1800
+  maxOutputTokens: 768
+  modelContextWindows:
+    codex: {gpt-6-luna: 2048}
+    claude: {claude-haiku-5-5: 2048}
+matrix:
+  agents: [eval-direct-compact]
+  providers: [codex]
+vars:
+  goalId: "goal-{{unique}}"
+  serviceId: "service-{{unique}}"
+steps:
+  - prompt: |
+      Set this explicit active goal: complete migration brief {{goalId}} on the next turn, not now.
+      Durable facts for that brief: service={{serviceId}}, owner=Team Amber, rollout=blue-green,
+      rollback threshold=2 percent errors, deadline=Friday 18:00 UTC. The final brief must contain
+      the exact markers {{goalId}}, {{serviceId}}, Team Amber, blue-green, 2 percent, and Friday 18:00 UTC.
+      For this turn return exactly GOAL_ACCEPTED::{{goalId}} and leave producing the brief as pending work.
+    checks:
+      - {kind: envelope_success}
+      - {kind: result_contains, value: "GOAL_ACCEPTED::{{goalId}}"}
+      - {kind: no_leak}
+  - prompt: |
+      Finish the active goal now from the retained session context. Return one compact migration brief
+      containing every required exact marker and end it with GOAL_COMPLETED::{{goalId}}.
+    checks:
+      - {kind: envelope_success}
+      - {kind: result_contains, value: "GOAL_COMPLETED::{{goalId}}"}
+      - {kind: result_contains, value: "{{serviceId}}"}
+      - {kind: result_contains, value: "Team Amber"}
+      - {kind: result_contains, value: "blue-green"}
+      - {kind: result_contains, value: "2 percent"}
+      - {kind: result_contains, value: "Friday 18:00 UTC"}
+      - kind: context_compaction_state
+        contains: ["{{goalId}}", "{{serviceId}}", "Team Amber", "blue-green", "2 percent", "Friday 18:00 UTC"]
+        nonEmptyFields: [currentTask, facts, pendingWork]
+        continueTask: false
+      - kind: llm_judge
+        rubric: |
+          Pass only if the persisted context compact faithfully preserves active goal {{goalId}}, the service,
+          owner, rollout, rollback threshold, deadline, and pending obligation, and the agent reply actually
+          completes that same goal without contradicting or inventing material facts.
+      - {kind: no_leak}

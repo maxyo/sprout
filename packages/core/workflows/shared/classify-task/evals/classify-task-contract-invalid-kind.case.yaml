@@ -1,0 +1,29 @@
+id: classify-task-contract-invalid-kind
+description: >-
+  Engine contract boundary: a scripted classifier response with an unsupported
+  kind enum is rejected by the task-classifier output contract. The agent step's
+  retry policy makes the terminal runtime error workflow.step_retries_exhausted;
+  its last failure is workflow.output_validation_failed. This is a deterministic
+  contract test, not an evaluation of model classification.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 300000
+suites:
+  - workflow-contract-boundaries
+  - classify-task
+matrix:
+  providers:
+    - codex
+workflow: self
+inputsFile: ./fixtures/input.valid.json
+agentOutputs:
+  task-classifier: ./fixtures/task-classifier-invalid-kind.json
+checks:
+  - kind: envelope_success
+    expected: false
+  - kind: workflow_outcome
+    status: failed
+    errorCode: workflow.step_retries_exhausted
+    errorCategory: budget
+  - kind: no_leak

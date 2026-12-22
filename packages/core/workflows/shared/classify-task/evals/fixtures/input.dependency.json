@@ -1,0 +1,70 @@
+{
+  "task": {
+    "key": "sprout:eval-dependency-tiebreak",
+    "title": "Upgrade the TLS client library to the next major version",
+    "description": "Upgrade the shared TLS client dependency in the payments service and adapt compatibility breakages. This is not a feature redesign.",
+    "target": null,
+    "acceptanceCriteria": [
+      {
+        "id": "f954d423-2053-4de1-804e-8360afc4a945",
+        "description": "The service runs on the new major version of the TLS client library.",
+        "verification": "Deploy the service in staging and confirm it works with the upgraded library."
+      }
+    ],
+    "requirements": [
+      {
+        "id": "63cbcaeb-8202-4beb-844f-3f9b1bd78ce6",
+        "text": "Preserve existing payment flows while adapting compatibility changes."
+      }
+    ],
+    "constraints": [
+      {
+        "id": "11a0495c-aa22-494d-80b6-53de89a55c4f",
+        "text": "Treat the work as a dependency upgrade, not a user-facing feature."
+      }
+    ],
+    "decisions": [],
+    "dependencies": [],
+    "references": [],
+    "artifacts": [],
+    "openQuestions": []
+  },
+  "context": {
+    "coverage": {
+      "complete": true,
+      "missingRequiredSourceCount": 0,
+      "optionalOmittedSourceCount": 0,
+      "missingRequiredResolverCount": 0
+    },
+    "facts": [
+      {
+        "statement": "The primary requested outcome is a dependency change inside one service.",
+        "evidenceIndices": [
+          0
+        ]
+      }
+    ],
+    "contradictions": [],
+    "evidenceCatalog": [
+      {
+        "evidenceIndex": 0,
+        "sourceKind": "human_principal",
+        "summary": "The task changes the TLS client dependency version and its compatibility shims."
+      }
+    ]
+  },
+  "evidences": [
+    {
+      "id": "00000000-0000-4000-8000-000000000411",
+      "source": {
+        "kind": "human_principal",
+        "principal": {
+          "kind": "sprout_user",
+          "userId": "00000000-0000-4000-8000-000000000001"
+        }
+      },
+      "summary": "The task changes the TLS client dependency version and its compatibility shims.",
+      "observedAt": "2026-07-28T10:00:00.000Z"
+    }
+  ]
+}

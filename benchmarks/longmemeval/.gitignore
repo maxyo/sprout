@@ -1,0 +1,6 @@
+/dist/
+/data/*.json
+!data/.gitkeep
+/.artifacts/
+/.state/
+*.log

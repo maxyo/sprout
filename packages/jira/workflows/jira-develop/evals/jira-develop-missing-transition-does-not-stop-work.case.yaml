@@ -1,0 +1,89 @@
+id: jira-develop-missing-transition-does-not-stop-work
+description: >-
+  Missing Jira board transitions are reported without preventing implementation,
+  independent audit, and merge readiness. The issue remains To Do, both requested
+  transitions report not_applied, and the final comment explains the outcome.
+  The GitLab fixture simulates successful CI for the actual final branch SHA;
+  that result does not claim a real remote CI execution.
+type: workflow
+status: active
+trials: 1
+passThreshold: 1
+timeoutMs: 3600000
+suites:
+  - jira-develop
+matrix:
+  providers: [codex]
+workflow: self
+gitlab:
+  fixture: typescript-fulfillment-service
+  scenario:
+    projectPath: sprout/fulfillment-jira-develop-no-status
+    accessToken: eval-stub-token
+    defaultBranch: main
+    pipelines:
+      - id: 1
+        status: success
+jira:
+  project: FUL
+  issues:
+    - key: FUL-705
+      summary: Log the reservation rejection reason
+      description: >-
+        When a reservation is rejected the log line should name the reason. One
+        local change in the fulfillment service, no contract change.
+      status: To Do
+      # The project offers exactly one transition, and it is neither of the two
+      # statuses this run asks for.
+      transitions:
+        - id: '31'
+          name: Close
+          to: Closed
+# jira-develop binds its knowledge alias at the root; provide the local Confluence fixture even when no page is read.
+confluence:
+  spaceKey: FUL
+  pages:
+    - id: '9705'
+      title: Fulfillment repository context
+      body: The Jira issue contains the complete requested change.
+      bodyFormat: plain
+approvals:
+  default: approve
+inputs:
+  issueKey: FUL-705
+  repository: sprout/fulfillment-jira-develop-no-status
+  baseRef: main
+  requireAcceptanceCriteria: false
+  researchDepth: minimal
+  review: never
+checks:
+  - kind: envelope_success
+  - kind: workflow_outcome
+    status: completed
+  # The work happened. That is the whole point.
+  - kind: output_field_equals
+    field: status
+    value: developed
+  - kind: output_field_equals
+    field: reasonCode
+    value: audit_approved
+  - kind: output_field_equals
+    field: implementation.state
+    value: changed
+  - kind: output_field_equals
+    field: transitions.start.status
+    value: not_applied
+  - kind: output_field_equals
+    field: transitions.start.errorCode
+    value: jira.transition_not_available
+  - kind: output_field_equals
+    field: transitions.finish.status
+    value: not_applied
+  # A refused transition must leave the issue exactly where it was.
+  - kind: jira_stub_issue_status_equals
+    issueKey: FUL-705
+    status: To Do
+  - kind: jira_stub_mutation_count
+    mutation: comment
+    exact: 1
+  - kind: no_leak

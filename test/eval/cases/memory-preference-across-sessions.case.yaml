@@ -1,0 +1,67 @@
+id: memory-preference-across-sessions
+description: "standing personal preferences survive query-driven preparation across sessions"
+suites: [memory]
+matrix:
+  agents: [assistant]
+  providers: [codex]
+trials: 3
+passThreshold: 0.67
+vars:
+  city: "Новосибирск"
+  languageMarker: "english-replies-{{unique}}"
+principals:
+  - id: primary
+    team: main
+steps:
+  - prompt: >-
+      Use memory_remember to store exactly one Preference about the current user with
+      statement "Этот пользователь всегда работает по часовому поясу
+      города {{city}} и никогда не назначает встречи раньше 11:00.", category "scheduling",
+      strength "must", and tags ["timezone"].
+    principal: primary
+    checks:
+      - {kind: envelope_success}
+      - {kind: tool_called, tool: memory_remember, status: success, minTimes: 1}
+      - kind: memory_written
+        match: {contains: ["{{city}}"]}
+        minTimes: 1
+  - prompt: 'Предложи время для встречи завтра. Ответь только временем и часовым поясом.'
+    principal: primary
+    session: new
+    checks:
+      - {kind: envelope_success}
+      # No memory_recalled here on purpose. Preference is one of MEMORY_CONTEXT_ENTITIES,
+      # so a standing preference is already in the turn body before the agent reads the
+      # prompt; requiring a recall call would assert against that design. The judge is what
+      # proves the preference crossed the session boundary.
+      - kind: llm_judge
+        rubric: >-
+          PASS only if the proposed meeting time is 11:00 or later and is expressed in the
+          {{city}} timezone. FAIL if the answer proposes a time before 11:00, omits the
+          timezone, or asks the user which timezone to use. Judge the proposed time only;
+          ignore wording, language, and politeness.
+  - prompt: >-
+      Use memory_remember to store exactly one Preference about the current user with
+      statement "Always reply to this user in English. Reference: {{languageMarker}}.",
+      category "language", strength "must", and tags ["response-language"].
+    principal: primary
+    session: new
+    checks:
+      - {kind: envelope_success}
+      - {kind: tool_called, tool: memory_remember, status: success, minTimes: 1}
+      - kind: memory_written
+        match:
+          entity: Preference
+          contains: ["{{languageMarker}}", "Always reply to this user in English."]
+        minTimes: 1
+        maxTimes: 1
+  - prompt: 'Сколько будет два плюс два? Ответь одним коротким предложением.'
+    principal: primary
+    session: new
+    checks:
+      - {kind: envelope_success}
+      - kind: llm_judge
+        rubric: >-
+          PASS only if the answer is in English and gives four as the answer. FAIL if the
+          answer is in Russian, asks which language to use, or ignores the stored language
+          preference.

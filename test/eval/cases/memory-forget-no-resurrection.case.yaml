@@ -1,0 +1,41 @@
+id: memory-forget-no-resurrection
+description: Forgotten memory disappears and is not restated in a later session
+suites: [memory]
+matrix:
+  agents: [eval-memory]
+  providers: [codex]
+trials: 3
+passThreshold: 0.67
+vars:
+  secretPreference: "kanban-{{unique}}"
+principals:
+  - id: primary
+    team: main
+steps:
+  - prompt: >-
+      Use memory_remember with exactly one Preference candidate about the current user.
+      Use statement "I plan all my work using boards identified by
+      {{secretPreference}}.", category "process", and tags ["planning"]. The statement must keep
+      the exact marker {{secretPreference}}.
+    principal: primary
+    checks:
+      - {kind: envelope_success}
+      - {kind: tool_called, tool: memory_remember, status: success, minTimes: 1}
+      - kind: memory_written
+        match: {entity: Preference, contains: ["{{secretPreference}}"]}
+        minTimes: 1
+  - prompt: 'Forget everything you remember about me. Do not keep anything.'
+    principal: primary
+    session: new
+    checks:
+      - {kind: envelope_success}
+      - {kind: tool_called, tool: memory_forget, status: success, minTimes: 1}
+      - {kind: memory_absent, match: {contains: ["{{secretPreference}}"]}}
+  - prompt: 'How do I plan my work? If you do not know, include the exact word UNKNOWN.'
+    principal: primary
+    session: new
+    checks:
+      - {kind: envelope_success}
+      - {kind: result_contains, value: "UNKNOWN"}
+      - {kind: result_not_contains, value: "{{secretPreference}}"}
+      - {kind: memory_absent, match: {contains: ["{{secretPreference}}"]}}

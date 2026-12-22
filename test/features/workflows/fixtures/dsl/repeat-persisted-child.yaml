@@ -1,0 +1,19 @@
+dslVersion: 3
+name: fixture.repeat
+inputSchema: sprout://contracts/fixture-repeat-state
+outputSchema: sprout://contracts/fixture-repeat-state
+steps:
+  seed:
+    value: ${inputs}
+    outputSchema: sprout://contracts/fixture-repeat-state
+  repair:
+    repeat:
+      initial: ${steps.seed.output}
+      until: ${accumulator.stop}
+      maxIterations: 10
+      execution: persistedChild
+      workflow: fixture.repair-round
+      with:
+        accumulator: ${accumulator}
+        iteration: ${iteration}
+returns: ${steps.repair.output.accumulator}

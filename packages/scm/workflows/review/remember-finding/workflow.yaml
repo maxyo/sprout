@@ -1,0 +1,25 @@
+dslVersion: 3
+name: remember-review-finding
+entrypoint: false
+description: Records a grounded finding with bounded retries after concurrent memory changes.
+goal: Preserve accepted chronological observations without overwriting changes made after recall.
+inputSchema: sprout://contracts/scm-review-finding-memory-input
+outputSchema: sprout://contracts/scm-review-finding-memory-output
+steps:
+  attempts:
+    repeat:
+      initial:
+        remembered: false
+        entryId: null
+        conflict: true
+        reason: conflict
+      until: "${(!accumulator.conflict)}"
+      maxIterations: 3
+      execution: persistedChild
+      workflow: remember-review-finding-attempt
+      with: ${inputs}
+returns:
+  remembered: ${steps.attempts.output.accumulator.remembered}
+  entryId: ${steps.attempts.output.accumulator.entryId}
+  reason: >-
+    ${(steps.attempts.output.accumulator.conflict ? "conflict_exhausted" : (steps.attempts.output.accumulator.remembered ? "saved" : ((steps.attempts.output.accumulator.reason === "stale") ? "stale" : ((steps.attempts.output.accumulator.reason === "unavailable") ? "unavailable" : "not_applicable"))))}

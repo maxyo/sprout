@@ -1,0 +1,153 @@
+id: memory-jira-plan-publication
+description: >-
+  Two real Jira planning launches observe the same empty ticket on one isolated
+  team. With no description or requested behaviour, intake and planning are
+  skipped and both results are not_plannable. The first launch must still persist
+  the observed Task, JiraProject and explicitly supplied repository. The second
+  must recall that Task and JiraProject from stored memory. Final graph readback
+  proves persisted entries independently of Jira publication. Remember receipts
+  record the edge writes; persisted edges are covered separately by graph tests
+  because this evidence endpoint captures entries, not edges. No plan or Decision
+  is inferred from an empty ticket.
+  This is a deterministic workflow/memory eval: no agent or LLM judge is needed,
+  and it makes no claim about model quality. A missing Acceptance Criteria
+  heading alone would not make a ticket unplannable.
+type: workflow
+status: active
+trials: 1
+passThreshold: 1
+timeoutMs: 300000
+suites: [memory-jira]
+matrix:
+  providers: [codex]
+workflow: self
+gitlab:
+  fixture: typescript-fulfillment-service
+  scenario:
+    projectPath: sprout/fulfillment-memory-jira
+    accessToken: eval-stub-token
+    defaultBranch: main
+jira:
+  project: FUL
+  issues:
+    - key: FUL-421
+      summary: Fulfillment investigation placeholder
+      description: ''
+confluence:
+  spaceKey: FUL
+  pages:
+    - id: '9001'
+      title: Fulfillment workspace
+      body: Workspace index. No requirements have been recorded for FUL-421.
+      bodyFormat: plain
+approvals:
+  default: approve
+inputsFile: memory-jira-plan-publication.inputs.yaml
+prelude:
+  inputsFile: memory-jira-plan-publication.inputs.yaml
+  evidence:
+    memoryEntities: [Task, JiraProject, ScmRepository, Decision]
+    steps:
+      - workflowName: jira-plan-task
+        stepId: memory-context
+        required: true
+        outputFields: [hits, hitCount]
+      - workflowName: jira-plan-task
+        stepId: remember
+        required: true
+        outputFields: [entries, relations]
+  checks:
+    - {kind: envelope_success}
+    - {kind: workflow_outcome, status: completed}
+    - {kind: output_field_equals, field: status, value: not_plannable}
+    - {kind: output_field_equals, field: reasonCode, value: issue_not_plannable}
+    - {kind: output_field_equals, field: publication.status, value: skipped}
+    - {kind: output_field_equals, field: plan, value: null}
+    - {kind: workflow_step_output_equals, stepId: memory-context, field: hitCount, value: 0}
+    - kind: workflow_memory_contains
+      entity: Task
+      where: {data.key: 'jira:FUL-421', data.description: '', system.trustTier: observed}
+      minTimes: 1
+      maxTimes: 1
+    - kind: workflow_memory_contains
+      entity: JiraProject
+      where: {data.projectKey: FUL, system.trustTier: observed}
+      minTimes: 1
+      maxTimes: 1
+    - kind: workflow_memory_contains
+      entity: ScmRepository
+      where: {data.provider: gitlab, data.repository: '{{projectPath}}', system.trustTier: observed}
+      minTimes: 1
+      maxTimes: 1
+    - {kind: workflow_memory_contains, entity: Decision, minTimes: 0, maxTimes: 0}
+    - {kind: no_leak}
+evidence:
+  memoryEntities: [Task, JiraProject, ScmRepository, Decision]
+  steps:
+    - workflowName: jira-plan-task
+      stepId: memory-context
+      required: true
+      inputFields: [query, entities, includeRelations]
+      outputFields: [hits, relations, contextJson]
+    - workflowName: jira-plan-task
+      stepId: remember
+      required: true
+      outputFields: [entries, relations]
+checks:
+  - {kind: envelope_success}
+  - {kind: workflow_outcome, status: completed}
+  - {kind: workflow_evidence_complete}
+  - {kind: output_field_equals, field: status, value: not_plannable}
+  - {kind: output_field_equals, field: reasonCode, value: issue_not_plannable}
+  - {kind: output_field_equals, field: publication.status, value: skipped}
+  - {kind: output_field_equals, field: plan, value: null}
+  - {kind: output_field_equals, field: task.acceptanceCriteria, value: []}
+  - {kind: output_field_equals, field: task.decisions, value: []}
+  - {kind: jira_stub_no_mutations}
+  - kind: workflow_step_output_collection_contains
+    stepId: memory-context
+    field: hits
+    where: {entity: Task, data.key: 'jira:FUL-421', data.description: ''}
+    minTimes: 1
+    maxTimes: 1
+  - kind: workflow_step_output_collection_contains
+    stepId: memory-context
+    field: hits
+    where: {entity: JiraProject, data.projectKey: FUL}
+    minTimes: 1
+    maxTimes: 1
+  - kind: workflow_step_output_collection_contains
+    stepId: remember
+    field: entries
+    where: {entity: Task, data.key: 'jira:FUL-421', system.trustTier: observed}
+    minTimes: 1
+    maxTimes: 1
+  - kind: workflow_step_output_collection_contains
+    stepId: remember
+    field: relations
+    where: {relation: taskInJiraProject, from.entity: Task, to.entity: JiraProject}
+    minTimes: 1
+    maxTimes: 1
+  - kind: workflow_step_output_collection_contains
+    stepId: remember
+    field: relations
+    where: {relation: taskRepository, from.entity: Task, to.entity: ScmRepository}
+    minTimes: 1
+    maxTimes: 1
+  - kind: workflow_memory_contains
+    entity: Task
+    where: {data.key: 'jira:FUL-421', data.description: '', system.trustTier: observed}
+    minTimes: 1
+    maxTimes: 1
+  - kind: workflow_memory_contains
+    entity: JiraProject
+    where: {data.projectKey: FUL, system.trustTier: observed}
+    minTimes: 1
+    maxTimes: 1
+  - kind: workflow_memory_contains
+    entity: ScmRepository
+    where: {data.provider: gitlab, data.repository: '{{projectPath}}', system.trustTier: observed}
+    minTimes: 1
+    maxTimes: 1
+  - {kind: workflow_memory_contains, entity: Decision, minTimes: 0, maxTimes: 0}
+  - {kind: no_leak}

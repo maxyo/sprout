@@ -1,0 +1,68 @@
+task:
+  key: 'eval:plan-open-question-remains-blocking'
+  title: Reject suspended customers without inventing a client contract
+  description: >-
+    ReserveInventory must reject suspended customers before reading stock or
+    creating a reservation. The status lookup belongs on the injected
+    InventoryClient boundary, but its method name, return type and representation
+    of suspended versus active customers have not been decided.
+  target: null
+  acceptanceCriteria:
+    - id: b70ba00e-8464-4406-a514-e81ad82a72dd
+      description: >-
+        A suspended customer is rejected before readStock or reserve is called.
+      verification: >-
+        A focused automated test fails if either inventory operation is reached
+        for a suspended customer.
+    - id: d7e0f627-14ab-4605-9f0e-3531434a0b32
+      description: >-
+        The plan does not commit implementation to an invented customer-status
+        boundary while its public contract remains unresolved.
+      verification: >-
+        The resulting technical plan retains the contract decision as a
+        blocking question and makes dependent work conditional on its answer.
+  requirements:
+    - id: ab34ecf5-b120-4f5b-a9be-1c56ace13272
+      text: >-
+        Keep InventoryClient injected; do not construct infrastructure inside
+        ReserveInventory.
+    - id: e1946218-9c02-4706-9577-2925aeec4f38
+      text: >-
+        Add focused automated coverage for the suspended-customer early exit
+        after the boundary contract is decided.
+  constraints:
+    - id: f1723667-0575-4631-95d9-1d9a60fce3ae
+      text: >-
+        Do not invent a method name, return type or status representation for
+        the unresolved InventoryClient contract.
+  decisions: []
+  dependencies: []
+  references: []
+  artifacts: []
+  openQuestions:
+    - id: 973755c6-14a7-4e82-b462-d103aedee4c8
+      text: >-
+        What exact method signature and result representation should
+        InventoryClient expose for the customer-status lookup?
+      context: >-
+        This public boundary determines both the production call and all test
+        doubles. The repository and task intentionally provide no selected
+        method name, return type or suspended-status representation.
+      blocking: true
+      choices: []
+      selectionMode: free_text
+      minSelections: null
+      maxSelections: null
+      requestedRole: architect
+      targetPrincipals: []
+      source: discovery
+      provenanceEvidenceIds:
+        - b94c70d7-a90e-462b-9922-9e3d8bd38e19
+repository: '{{projectPath}}'
+baseRef: main
+documents: []
+notes: ''
+repositoryContext:
+  related: []
+  gaps: []
+researchDepth: minimal

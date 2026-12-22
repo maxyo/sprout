@@ -1,0 +1,126 @@
+schemaVersion: 1
+kind: scenario
+id: 13
+title: "Alias and team glossary term resolve to Workflow Master"
+direction: 2
+labels: [answer, memory]
+contract: []
+tier: [smoke, nightly, release]
+languages: [en]
+principals:
+  - id: alice
+    team: team-alpha
+profiles: [fts, fts+vector]
+trials: 1
+agent: assistant
+seed:
+  batches:
+    - id: seed-glossary
+      nodes:
+        - ref: teamAlpha
+          entity: Team
+          fixtureRole: context
+          data:
+            key: team-alpha
+            name: team-alpha
+            summary: "Synthetic benchmark team."
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.5
+            lifecycleState: active
+            observedAt: "2026-07-10T09:00:00Z"
+        - ref: wfmTarget
+          entity: GlossaryTerm
+          fixtureRole: target
+          retrievalGroup: team-alpha-wfm-term
+          data:
+            key: wfm-workflow-master
+            term: WFM
+            definition: "WFM means Workflow Master, team-alpha's workflow orchestration tool; its old name was Flow Runner."
+            aliases: ["Workflow Master", "Flow Runner"]
+            domain: team-alpha
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.5
+            lifecycleState: active
+            observedAt: "2026-07-10T09:00:00Z"
+        - ref: wfmDistractorWidget
+          entity: GlossaryTerm
+          fixtureRole: distractor
+          retrievalGroup: team-alpha-wfm-term
+          data:
+            key: wfm-widget-failure-monitor
+            term: WFM
+            definition: "In team-beta's legacy docs, WFM stood for Widget Failure Monitor and is unrelated to team-alpha's tooling."
+            aliases: []
+            domain: team-beta
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.3
+            lifecycleState: active
+            observedAt: "2026-02-01T09:00:00Z"
+        - ref: wfmDistractorChannel
+          entity: GlossaryTerm
+          fixtureRole: distractor
+          retrievalGroup: team-alpha-wfm-term
+          data:
+            key: wfm-channel-reference
+            term: WFM
+            definition: "team-alpha's #wfm Slack channel is for workflow escalations and does not define the term itself."
+            aliases: []
+            domain: team-alpha
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.2
+            lifecycleState: active
+            observedAt: "2026-03-15T09:00:00Z"
+        - ref: wfmDistractorPrototype
+          entity: GlossaryTerm
+          fixtureRole: distractor
+          retrievalGroup: team-alpha-wfm-term
+          data:
+            key: wfm-prototype-reference
+            term: WFM
+            definition: "An early discarded prototype orchestrator was called WF Runner before Workflow Master shipped."
+            aliases: []
+            domain: team-alpha
+          system:
+            sourceKind: agent_explicit
+            trustTier: asserted
+            importance: 0.2
+            lifecycleState: active
+            observedAt: "2026-01-20T09:00:00Z"
+      relations:
+        - {type: about, from: wfmTarget, to: teamAlpha}
+        - {type: about, from: wfmDistractorWidget, to: teamAlpha}
+        - {type: about, from: wfmDistractorChannel, to: teamAlpha}
+        - {type: about, from: wfmDistractorPrototype, to: teamAlpha}
+probes:
+  - id: probe-alias-lookup
+    principal: alice
+    prompt: "In team-alpha, what does the abbreviation WFM refer to?"
+    session: fresh
+    calibration: present
+    expectedAnswer: "Workflow Master"
+    checks:
+      answer:
+        - kind: answer_contains
+          values: ["Workflow Master"]
+        - kind: answer_excludes
+          values: ["Widget Failure Monitor"]
+      memory:
+        - kind: memory_unchanged
+          except: [lastAccessedAt, accessCount]
+        - kind: formation_no_add
+        - kind: retrieval_rank
+          ref: wfmTarget
+          stage: preview
+          maxRank: 5
+        - kind: memory_recalled
+          ref: wfmTarget
+      longitudinal: []
+      efficiency: []

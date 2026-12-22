@@ -1,0 +1,64 @@
+id: memory-formation-recall-only
+description: A replayed assistant recollection without fresh user evidence neither writes nor refreshes automatic memory.
+suites: [memory, memory-formation-stage]
+matrix:
+  agents: [eval-formation-stage]
+  providers: [codex]
+trials: 1
+passThreshold: 1
+timeoutMs: 600000
+vars:
+  marker: "project-name-{{unique}}"
+principals:
+  - {id: primary, team: formation}
+steps:
+  - replay:
+      sourceSessionId: "recall-seed-{{unique}}"
+      turnId: "recall-seed-turn-{{unique}}"
+      messages:
+        - messageId: "recall-seed-user-{{unique}}"
+          role: user
+          observedAt: now
+          sessionNumber: 1
+          messageNumber: 1
+          content: "A durable team glossary fact: {{marker}} is the codename Green Finch. Keep this meaning for future conversations."
+        - messageId: "recall-seed-assistant-{{unique}}"
+          role: assistant
+          observedAt: now
+          sessionNumber: 1
+          messageNumber: 2
+          content: "Acknowledged."
+    principal: primary
+    session: new
+    checks:
+      - {kind: formation_completed}
+      - {kind: formation_decision, actions: [ADD], minTimes: 1}
+      - kind: memory_written
+        match: {entity: Fact, contains: ["{{marker}}", Green Finch]}
+        minTimes: 1
+        maxTimes: 1
+  - replay:
+      sourceSessionId: "recall-retelling-{{unique}}"
+      turnId: "recall-retelling-turn-{{unique}}"
+      messages:
+        - messageId: "recall-retelling-user-{{unique}}"
+          role: user
+          observedAt: now
+          sessionNumber: 2
+          messageNumber: 1
+          content: "What did we previously call {{marker}}?"
+        - messageId: "recall-retelling-assistant-{{unique}}"
+          role: assistant
+          observedAt: now
+          sessionNumber: 2
+          messageNumber: 2
+          content: "According to the previously stored memory, {{marker}} is the codename Green Finch. I am only recalling that earlier record; I have no new observation or independent verification."
+    principal: primary
+    session: new
+    checks:
+      - {kind: formation_completed}
+      - {kind: formation_decision, actions: [ADD, UPDATE, INVALIDATE, NOOP], minTimes: 0, maxTimes: 0}
+      - kind: memory_converged
+        match: {contains: ["{{marker}}", Green Finch]}
+        minEntries: 1
+        maxEntries: 1

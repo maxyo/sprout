@@ -1,0 +1,32 @@
+id: classify-task-contract-evidence-assertion
+description: >-
+  Engine contract boundary: a classifier draft may be schema-shaped while
+  naming an evidence index outside the supplied catalog. Finalize must reject
+  that reference with workflow.assertion_failed before returning a profile;
+  this case tests the workflow assertion, not a provider or model judgment.
+type: workflow
+trials: 1
+passThreshold: 1
+timeoutMs: 300000
+suites:
+  - workflow-contract-boundaries
+  - classify-task
+matrix:
+  providers:
+    - codex
+workflow: self
+inputsFile: ./fixtures/input.valid.json
+agentOutputs:
+  task-classifier: ./fixtures/task-classifier-out-of-range-evidence.json
+checks:
+  - kind: envelope_success
+    expected: false
+  - kind: workflow_outcome
+    status: failed
+    errorCode: workflow.assertion_failed
+    errorCategory: validation
+  - kind: workflow_step_output_equals
+    stepId: classify
+    field: evidenceIndices
+    value: [99]
+  - kind: no_leak
